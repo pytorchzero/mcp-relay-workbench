@@ -713,6 +713,9 @@
             '</button>' +
             '<button type="button" class="wb-mode-pill" id="wb-mode-pill" title="点击切换 Mock 模拟 / Live 实连模式"></button>' +
             '<div class="wb-topbar-actions" id="wb-header-actions"></div>' +
+            '<button type="button" class="wb-btn wb-btn-icon wb-btn-sm" id="wb-lock-btn" title="锁定工作台 / 退出登录" aria-label="锁定工作台" style="height:32px;width:32px">' +
+              '<span class="material-symbols-outlined" style="font-size:15px">lock</span>' +
+            '</button>' +
             '<button type="button" class="wb-btn wb-btn-icon wb-btn-sm" id="wb-console-top-btn" title="切换底部控制台 (Ctrl+`)" style="display:none">' +
               '<span class="material-symbols-outlined">terminal</span>' +
             '</button>' +
@@ -753,6 +756,7 @@
     els.cloudPill = document.getElementById('wb-cloud-pill');
     els.modePill = document.getElementById('wb-mode-pill');
     els.headerActions = document.getElementById('wb-header-actions');
+    els.lockBtn = document.getElementById('wb-lock-btn');
     els.consoleTopBtn = document.getElementById('wb-console-top-btn');
     els.canvas = document.getElementById('wb-canvas');
     els.pageContainer = document.getElementById('wb-page-root');
@@ -794,6 +798,12 @@
 
     els.modePill.addEventListener('click', toggleConnectionMode);
 
+    if (els.lockBtn) {
+      els.lockBtn.addEventListener('click', function () {
+        lockWorkbench();
+      });
+    }
+
     els.consoleTopBtn.addEventListener('click', toggleConsoleCollapsed);
     els.consoleToggleBtn.addEventListener('click', toggleConsoleCollapsed);
 
@@ -831,6 +841,18 @@
     }
     st.updateSettings({ themeVariant: next });
     toast(next === 'light' ? '已切换至 Daylight 浅色模式' : '已切换至深色工作台模式', 'info', 1800);
+  }
+
+  function lockWorkbench(reason) {
+    if (!global.MCPRelay.auth) return;
+    if (typeof activeCleanup === 'function') {
+      try { activeCleanup(); } catch (_) {}
+      activeCleanup = null;
+    }
+    closeDrawer();
+    closeModal();
+    closePalette();
+    global.MCPRelay.auth.lock(reason);
   }
 
   function toggleConnectionMode() {
@@ -1375,6 +1397,18 @@
 
     cmds.push({
       group: '快捷操作',
+      icon: 'lock',
+      title: '锁定工作台 / 退出登录',
+      subtitle: '立即清空当前会话并返回账号密码登录门禁',
+      shortcut: 'Lock',
+      keywords: 'lock logout signout auth 锁定 退出 登录',
+      run: function () {
+        lockWorkbench();
+      }
+    });
+
+    cmds.push({
+      group: '快捷操作',
       icon: 'sync_alt',
       title: isLive ? '切换至 Mock 模拟演示模式' : '切换至 Live Agent 实连模式',
       subtitle: '当前模式: ' + (isLive ? 'Live Mode' : 'Mock Mode'),
@@ -1543,6 +1577,9 @@
     });
 
     document.addEventListener('keydown', function (e) {
+      if (global.MCPRelay.auth && !global.MCPRelay.auth.isAuthenticated()) {
+        return;
+      }
       var key = String(e.key || '').toLowerCase();
 
       // Ctrl+K / Cmd+K -> Command Palette
@@ -1636,10 +1673,9 @@
     }
   }
 
-  function boot() {
-    if (booted) return;
-    booted = true;
+  var shellListenersBound = false;
 
+  function startShell() {
     var st = getStore();
     if (st && typeof st.applyAppearance === 'function') {
       st.applyAppearance(st.getState().settings);
@@ -1647,17 +1683,20 @@
 
     buildShellDom();
     ensureOverlayRoots();
-    bindGlobalEvents();
 
-    if (st) {
-      st.subscribe(onStoreUpdate);
-    }
-
-    if (global.MCPRelay.cloudSync) {
-      global.MCPRelay.cloudSync.subscribe(function () {
-        renderCloudPill();
-      });
-      global.MCPRelay.cloudSync.attach();
+    if (!shellListenersBound) {
+      shellListenersBound = true;
+      bindGlobalEvents();
+      if (st) {
+        st.subscribe(onStoreUpdate);
+      }
+      if (global.MCPRelay.cloudSync) {
+        global.MCPRelay.cloudSync.subscribe(function () {
+          renderCloudPill();
+        });
+        global.MCPRelay.cloudSync.attach();
+      }
+      setupHealthPolling();
     }
 
     var initialPage = resolveInitialPageId();
@@ -1669,7 +1708,24 @@
     renderTopbarChrome();
     renderConsoleDrawer();
     mountActivePage();
-    setupHealthPolling();
+    booted = true;
+  }
+
+  function boot() {
+    var st = getStore();
+    if (st && typeof st.applyAppearance === 'function') {
+      st.applyAppearance(st.getState().settings);
+    }
+
+    if (global.MCPRelay.auth && typeof global.MCPRelay.auth.ensureAuthenticated === 'function') {
+      global.MCPRelay.auth.ensureAuthenticated(function () {
+        startShell();
+      });
+      return;
+    }
+
+    if (booted) return;
+    startShell();
   }
 
   // Export public API onto window.MCPRelay without overwriting store/adapter

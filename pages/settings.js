@@ -2426,15 +2426,32 @@
               '<section class="st-section' + sectionHiddenClass('security') + '" id="settings-sec-security" data-section="security">' +
                 '<div class="st-sec-head">' +
                   '<h2 class="st-sec-title">安全与数据管理</h2>' +
-                  '<p class="st-sec-desc">管理敏感凭据默认掩码、空闲提醒、JSON 配置备份恢复与工作台数据重置</p>' +
+                  '<p class="st-sec-desc">管理管理员登录门禁、空闲自动锁屏、凭据掩码与 JSON 配置备份恢复</p>' +
+                '</div>' +
+
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
+                    '<div class="st-field-label">管理员登录门禁 <span class="wb-badge wb-badge-emerald wb-mono" style="margin-left:6px" data-role="auth-user-badge">已解锁</span></div>' +
+                    '<div class="st-field-desc" data-role="auth-meta-desc">采用 PBKDF2-SHA256 本地派生哈希校验，开源仓库不保存任何明文账号密码</div>' +
+                  '</div>' +
+                  '<div class="st-row-control">' +
+                    '<button type="button" class="wb-btn" data-action="auth-change-cred">' +
+                      '<span class="material-symbols-outlined" style="font-size:16px;">key</span>' +
+                      '<span>修改账号密码</span>' +
+                    '</button>' +
+                    '<button type="button" class="wb-btn" data-action="auth-lock-now">' +
+                      '<span class="material-symbols-outlined" style="font-size:16px;">lock</span>' +
+                      '<span>立即锁定</span>' +
+                    '</button>' +
+                  '</div>' +
                 '</div>' +
 
                 renderToggleRowHtml('maskSecretsByDefault', '默认自动掩码敏感凭据 (Token / 私钥)', '在服务器卡片、Bootstrap 脚本与日志面板中隐藏明文密钥', settings.maskSecretsByDefault, ctx) +
 
                 '<div class="st-row">' +
                   '<div class="st-row-info">' +
-                    '<label class="st-field-label" for="st-idle-notice">会话空闲提醒 (Session Idle Notice)</label>' +
-                    '<div class="st-field-desc">长时间无操作时发出安全提示，防止控制台意外暴露</div>' +
+                    '<label class="st-field-label" for="st-idle-notice">会话空闲自动锁屏 (Auto Lock)</label>' +
+                    '<div class="st-field-desc">长时间无操作时自动清空当前会话并返回登录门禁界面</div>' +
                   '</div>' +
                   '<div class="st-row-control">' +
                     '<select id="st-idle-notice" class="wb-select st-control-w" data-setting-select="autoLockMinutes">' +
@@ -2879,6 +2896,83 @@
             if (ctx.ui && typeof ctx.ui.toast === 'function') {
               ctx.ui.toast('已恢复默认上传忽略规则', 'info');
             }
+            return;
+          }
+
+          if (act === 'auth-lock-now') {
+            if (window.MCPRelay && window.MCPRelay.auth) {
+              window.MCPRelay.auth.lock('你已手动锁定工作台，请重新登录');
+            }
+            return;
+          }
+
+          if (act === 'auth-change-cred') {
+            var authApi = window.MCPRelay && window.MCPRelay.auth;
+            if (!authApi || !ctx.ui || typeof ctx.ui.openModal !== 'function') return;
+            var info = authApi.getAccountInfo();
+            ctx.ui.openModal({
+              title: '修改管理员账号与密码',
+              subtitle: '需校验当前密码后方可更新；密码采用 PBKDF2-SHA256 加盐存储',
+              width: 460,
+              render: function (bodyEl, close) {
+                bodyEl.innerHTML =
+                  '<form id="st-auth-change-form" style="display:flex;flex-direction:column;gap:14px;" autocomplete="off">' +
+                    '<div>' +
+                      '<label class="st-field-label" style="display:block;margin-bottom:6px;">新用户名</label>' +
+                      '<input class="wb-input" name="newUsername" required minlength="2" value="' + safeEscape(ctx, info.username || 'admin') + '" style="width:100%;" />' +
+                    '</div>' +
+                    '<div>' +
+                      '<label class="st-field-label" style="display:block;margin-bottom:6px;">当前密码 *</label>' +
+                      '<input class="wb-input" name="currentPassword" type="password" required placeholder="输入当前正在使用的密码" style="width:100%;" />' +
+                    '</div>' +
+                    '<div>' +
+                      '<label class="st-field-label" style="display:block;margin-bottom:6px;">新密码（留空则仅修改用户名）</label>' +
+                      '<input class="wb-input" name="newPassword" type="password" minlength="6" placeholder="至少 6 位新密码" style="width:100%;" />' +
+                    '</div>' +
+                    '<div>' +
+                      '<label class="st-field-label" style="display:block;margin-bottom:6px;">确认新密码</label>' +
+                      '<input class="wb-input" name="confirmPassword" type="password" minlength="6" placeholder="再次输入新密码" style="width:100%;" />' +
+                    '</div>' +
+                    '<div id="st-auth-change-err" style="display:none;color:var(--rose);font-size:12px;"></div>' +
+                    '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">' +
+                      '<button type="button" class="wb-btn" data-close-modal>取消</button>' +
+                      '<button type="submit" class="wb-btn wb-btn-primary">保存新凭据</button>' +
+                    '</div>' +
+                  '</form>';
+
+                var cancelBtn = bodyEl.querySelector('[data-close-modal]');
+                if (cancelBtn) cancelBtn.addEventListener('click', close);
+
+                var form = bodyEl.querySelector('#st-auth-change-form');
+                var errBox = bodyEl.querySelector('#st-auth-change-err');
+                form.addEventListener('submit', function (e) {
+                  e.preventDefault();
+                  var fd = new FormData(form);
+                  var np = String(fd.get('newPassword') || '');
+                  var cp = String(fd.get('confirmPassword') || '');
+                  if (np && np !== cp) {
+                    errBox.textContent = '两次输入的新密码不一致';
+                    errBox.style.display = 'block';
+                    return;
+                  }
+                  errBox.style.display = 'none';
+                  authApi.changeCredentials({
+                    currentPassword: fd.get('currentPassword'),
+                    newUsername: fd.get('newUsername'),
+                    newPassword: np
+                  }).then(function (r) {
+                    syncAuthInfoUI();
+                    close();
+                    if (ctx.ui && typeof ctx.ui.toast === 'function') {
+                      ctx.ui.toast('管理员账号凭据已更新：' + r.username, 'success');
+                    }
+                  }).catch(function (err) {
+                    errBox.textContent = (err && err.message) || '修改失败';
+                    errBox.style.display = 'block';
+                  });
+                });
+              }
+            });
             return;
           }
 
@@ -3328,8 +3422,24 @@
       activeController = controller;
       container._settingsController = controller;
 
+      function syncAuthInfoUI() {
+        var authApi = window.MCPRelay && window.MCPRelay.auth;
+        if (!authApi) return;
+        var info = authApi.getAccountInfo();
+        var badgeEl = container.querySelector('[data-role="auth-user-badge"]');
+        if (badgeEl) {
+          badgeEl.textContent = info.username ? ('当前：' + info.username) : '已解锁';
+        }
+        var descEl = container.querySelector('[data-role="auth-meta-desc"]');
+        if (descEl) {
+          var modeLabel = info.mode === 'agent' ? '主控服务器认证' : (info.kdf + ' (' + info.iterations + ' 次迭代)');
+          descEl.textContent = '当前认证方式：' + modeLabel + ' · 开源代码不存储任何明文账号密码';
+        }
+      }
+
       applyViewMode();
       syncCloudSyncUI();
+      syncAuthInfoUI();
 
       var unsubCloud = window.MCPRelay && window.MCPRelay.cloudSync
         ? window.MCPRelay.cloudSync.subscribe(function () { syncCloudSyncUI(); })
