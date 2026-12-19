@@ -1847,6 +1847,35 @@
               '</div>'
             : '';
 
+          var curAuth = formModel.authType || 'agent';
+          var authFieldsHtml = '';
+          if (curAuth === 'password') {
+            authFieldsHtml =
+              '<div class="srv-field">' +
+                '<label class="srv-label">SSH 登录密码</label>' +
+                '<input class="wb-input wb-mono" type="password" name="sshPassword" autocomplete="new-password" placeholder="输入服务器 SSH 登录密码（仅本地保存，用于 SSH Bridge 连接）" value="' + esc(formModel.sshPassword || '') + '" />' +
+              '</div>';
+          } else if (curAuth === 'key') {
+            authFieldsHtml =
+              '<div class="srv-field">' +
+                '<div class="srv-label-row">' +
+                  '<label class="srv-label">SSH 私钥内容 (.pem / id_ed25519)</label>' +
+                  '<button type="button" class="wb-btn wb-btn-sm wb-btn-ghost" id="srv-modal-pick-key">' +
+                    '<span class="material-symbols-outlined" style="font-size:14px;">upload_file</span><span>从本机文件加载</span>' +
+                  '</button>' +
+                '</div>' +
+                '<input type="file" id="srv-modal-key-file" style="display:none;" />' +
+                '<textarea class="wb-textarea wb-mono" name="sshPrivateKey" rows="3" placeholder="粘贴私钥全文（或点击右上角从本机加载）">' + esc(formModel.sshPrivateKey || '') + '</textarea>' +
+                '<input class="wb-input wb-mono" type="password" name="sshPassphrase" style="margin-top:8px;" placeholder="私钥密码短语 Passphrase（无加密则留空）" value="' + esc(formModel.sshPassphrase || '') + '" />' +
+              '</div>';
+          } else {
+            authFieldsHtml =
+              '<div class="srv-agent-callout" style="margin:0;">' +
+                '<span class="material-symbols-outlined">key</span>' +
+                '<div>将通过本机 <code class="wb-mono">ssh-bridge.mjs</code> 自动复用你电脑的 <code class="wb-mono">~/.ssh/config</code> 与 <code class="wb-mono">ssh-agent</code> 免密密钥；若该服务器需要密码或单独私钥，请切换上方标签。</div>' +
+              '</div>';
+          }
+
           bodyEl.innerHTML =
             '<div class="srv-modal-presets">' + presetCardsHtml + '</div>' +
             localHint +
@@ -1854,7 +1883,7 @@
               '<div class="srv-form-row srv-cols-2-1">' +
                 '<div class="srv-field">' +
                   '<label class="srv-label">节点名称 *</label>' +
-                  '<input class="wb-input wb-mono" name="name" required placeholder="例如：prod-tokyo-01" value="' + esc(formModel.name) + '" />' +
+                  '<input class="wb-input wb-mono" name="name" required placeholder="例如：agent-remote" value="' + esc(formModel.name) + '" />' +
                 '</div>' +
                 '<div class="srv-field">' +
                   '<label class="srv-label">环境标签</label>' +
@@ -1875,7 +1904,7 @@
                 '</div>' +
                 '<div class="srv-field">' +
                   '<label class="srv-label">Host / IP / 域名 *</label>' +
-                  '<input class="wb-input wb-mono" name="host" required placeholder="103.x.x.x 或 127.0.0.1" value="' + esc(formModel.host) + '" />' +
+                  '<input class="wb-input wb-mono" name="host" required placeholder="47.x.x.x 或 127.0.0.1" value="' + esc(formModel.host) + '" />' +
                 '</div>' +
                 '<div class="srv-field">' +
                   '<label class="srv-label">网关端口 *</label>' +
@@ -1885,7 +1914,7 @@
               '<div class="srv-form-row srv-cols-2">' +
                 '<div class="srv-field">' +
                   '<label class="srv-label">区域 / 机房</label>' +
-                  '<input class="wb-input" name="region" placeholder="例如：ap-east-1 (香港)" value="' + esc(formModel.region) + '" />' +
+                  '<input class="wb-input" name="region" placeholder="例如：cn-shanghai (阿里云)" value="' + esc(formModel.region) + '" />' +
                 '</div>' +
                 '<div class="srv-field">' +
                   '<label class="srv-label">SSH 用户名与端口</label>' +
@@ -1894,6 +1923,17 @@
                     '<input class="wb-input wb-mono" name="sshPort" type="number" min="1" max="65535" style="width:82px;" value="' + esc(formModel.sshPort) + '" />' +
                   '</div>' +
                 '</div>' +
+              '</div>' +
+              '<div class="srv-field">' +
+                '<div class="srv-label-row">' +
+                  '<label class="srv-label">SSH 认证方式（用于测试 SSH 连通性与一键推送 Agent）</label>' +
+                '</div>' +
+                '<div class="srv-segmented" style="margin-bottom:10px;height:38px;">' +
+                  '<button type="button" class="srv-seg-btn' + (curAuth === 'agent' ? ' is-active' : '') + '" data-modal-auth="agent">本机 SSH 密钥 / Agent</button>' +
+                  '<button type="button" class="srv-seg-btn' + (curAuth === 'password' ? ' is-active' : '') + '" data-modal-auth="password">SSH 密码</button>' +
+                  '<button type="button" class="srv-seg-btn' + (curAuth === 'key' ? ' is-active' : '') + '" data-modal-auth="key">SSH 私钥</button>' +
+                '</div>' +
+                authFieldsHtml +
               '</div>' +
               '<div class="srv-field">' +
                 '<label class="srv-label">节点备注</label>' +
@@ -1914,7 +1954,7 @@
               '<div class="srv-modal-checks">' +
                 '<label class="srv-checkbox-label">' +
                   '<input type="checkbox" name="autoTest"' + (autoTest ? ' checked' : '') + ' />' +
-                  '<span>创建后立即执行 5 步连接诊断</span>' +
+                  '<span>创建后立即执行连接诊断（含 SSH 连通性测试）</span>' +
                 '</label>' +
                 '<label class="srv-checkbox-label">' +
                   '<input type="checkbox" name="makeDefault"' + (makeDefault ? ' checked' : '') + ' />' +
@@ -1929,6 +1969,52 @@
                 '</button>' +
               '</div>' +
             '</form>';
+
+          function syncModalDraftFromForm() {
+            var f = bodyEl.querySelector('#srv-create-form');
+            if (!f) return;
+            formModel.name = f.elements.name.value;
+            formModel.env = f.elements.env.value;
+            formModel.gatewayProtocol = f.elements.gatewayProtocol.value;
+            formModel.host = f.elements.host.value;
+            formModel.gatewayPort = Number(f.elements.gatewayPort.value) || 8443;
+            formModel.region = f.elements.region.value;
+            formModel.sshUser = f.elements.sshUser.value;
+            formModel.sshPort = Number(f.elements.sshPort.value) || 22;
+            formModel.description = f.elements.description.value;
+            formModel.token = f.elements.token.value;
+            if (f.elements.sshPassword) formModel.sshPassword = f.elements.sshPassword.value;
+            if (f.elements.sshPrivateKey) formModel.sshPrivateKey = f.elements.sshPrivateKey.value;
+            if (f.elements.sshPassphrase) formModel.sshPassphrase = f.elements.sshPassphrase.value;
+            if (f.elements.autoTest) autoTest = Boolean(f.elements.autoTest.checked);
+            if (f.elements.makeDefault) makeDefault = Boolean(f.elements.makeDefault.checked);
+          }
+
+          bodyEl.querySelectorAll('[data-modal-auth]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              syncModalDraftFromForm();
+              formModel.authType = btn.getAttribute('data-modal-auth');
+              renderModalContent();
+            });
+          });
+
+          var pickKeyBtn = bodyEl.querySelector('#srv-modal-pick-key');
+          var keyFileInput = bodyEl.querySelector('#srv-modal-key-file');
+          if (pickKeyBtn && keyFileInput) {
+            pickKeyBtn.addEventListener('click', function () { keyFileInput.click(); });
+            keyFileInput.addEventListener('change', function () {
+              var file = keyFileInput.files && keyFileInput.files[0];
+              if (!file) return;
+              var reader = new FileReader();
+              reader.onload = function () {
+                formModel.sshPrivateKey = String(reader.result || '');
+                var ta = bodyEl.querySelector('textarea[name="sshPrivateKey"]');
+                if (ta) ta.value = formModel.sshPrivateKey;
+                safeToast(ui, '已读取本地私钥文件：' + file.name, 'success');
+              };
+              reader.readAsText(file);
+            });
+          }
 
           bodyEl.querySelectorAll('.srv-preset-card').forEach(function (btn) {
             btn.addEventListener('click', function () {
@@ -2004,6 +2090,10 @@
               gatewayPort: gwPort,
               sshUser: String(form.elements.sshUser.value || 'root').trim() || 'root',
               sshPort: sshPort,
+              authType: formModel.authType || 'agent',
+              sshPassword: form.elements.sshPassword ? form.elements.sshPassword.value : (formModel.sshPassword || ''),
+              sshPrivateKey: form.elements.sshPrivateKey ? form.elements.sshPrivateKey.value : (formModel.sshPrivateKey || ''),
+              sshPassphrase: form.elements.sshPassphrase ? form.elements.sshPassphrase.value : (formModel.sshPassphrase || ''),
               region: String(form.elements.region.value || '').trim(),
               description: String(form.elements.description.value || '').trim(),
               token: token,
@@ -3819,11 +3909,23 @@
       }).join('');
 
       var checkedText = formatRelTime(ui, (run && run.updatedAt) || server.lastCheckedAt);
+      var bridgeBannerHtml =
+        '<div id="srv-ssh-bridge-banner" class="srv-agent-callout" style="margin-bottom:14px;justify-content:space-between;align-items:center;">' +
+          '<div style="display:flex;align-items:center;gap:10px;">' +
+            '<span class="material-symbols-outlined" id="srv-ssh-bridge-icon" style="color:var(--text-muted);">cable</span>' +
+            '<div id="srv-ssh-bridge-text">正在检测本机 SSH Bridge (127.0.0.1:17320) 状态…</div>' +
+          '</div>' +
+          '<div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">' +
+            '<button type="button" class="wb-btn wb-btn-sm wb-btn-ghost" id="srv-copy-bridge-cmd" style="display:none;">' +
+              '<span class="material-symbols-outlined" style="font-size:14px;">content_copy</span><span>复制启动命令</span>' +
+            '</button>' +
+          '</div>' +
+        '</div>';
 
       els.tabPanel.innerHTML =
         '<div class="srv-panel-card" id="srv-card-diagnostics">' +
           '<div class="srv-panel-head">' +
-            '<h2 class="srv-panel-title">连接诊断结果 (5 步校验)</h2>' +
+            '<h2 class="srv-panel-title">连接诊断结果 (SSH + Agent 校验)</h2>' +
             '<div class="srv-panel-head-right">' +
               summaryBadge +
               '<span>' + esc(checkedText) + '</span>' +
@@ -3833,6 +3935,7 @@
               '</button>' +
             '</div>' +
           '</div>' +
+          bridgeBannerHtml +
           '<div class="srv-diag-list">' + rowsHtml + '</div>' +
         '</div>';
 
@@ -3840,6 +3943,32 @@
       if (rerunBtn) {
         rerunBtn.addEventListener('click', function () {
           runDiagnostics(server.id);
+        });
+      }
+
+      var copyBridgeBtn = els.tabPanel.querySelector('#srv-copy-bridge-cmd');
+      if (copyBridgeBtn) {
+        copyBridgeBtn.addEventListener('click', function () {
+          safeCopy(ui, 'node agent/ssh-bridge.mjs', '已复制本机 SSH Bridge 启动命令');
+        });
+      }
+
+      if (adapter && typeof adapter.checkSshBridgeHealth === 'function') {
+        adapter.checkSshBridgeHealth(1200).then(function (br) {
+          if (destroyed || uiState.activeTab !== 'diagnostics' || uiState.selectedId !== server.id) return;
+          var iconEl = els.tabPanel.querySelector('#srv-ssh-bridge-icon');
+          var textEl = els.tabPanel.querySelector('#srv-ssh-bridge-text');
+          var copyEl = els.tabPanel.querySelector('#srv-copy-bridge-cmd');
+          if (!textEl) return;
+          if (br && br.available) {
+            if (iconEl) iconEl.style.color = 'var(--emerald)';
+            textEl.innerHTML = '<strong>本机 SSH Bridge 已就绪</strong>（<code class="wb-mono">' + esc(br.bridgeUrl) + '</code>）— 点击「重新检测」将优先验证真实 SSH 端口、密码/私钥与远端运行时，并支持一键 SSH 部署 Agent。';
+            if (copyEl) copyEl.style.display = 'none';
+          } else {
+            if (iconEl) iconEl.style.color = 'var(--amber)';
+            textEl.innerHTML = '<strong>未检测到本机 SSH Bridge</strong> — 浏览器无法直连原生 SSH 端口；在项目目录运行 <code class="wb-mono">node agent/ssh-bridge.mjs</code> 即可解锁真实 SSH 密码/私钥连通测试与一键推送部署。';
+            if (copyEl) copyEl.style.display = '';
+          }
         });
       }
     }

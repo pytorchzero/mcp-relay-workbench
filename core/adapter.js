@@ -1153,90 +1153,223 @@
     });
   }
 
+  function getSshBridgeUrl() {
+    var st = getStore();
+    var raw = (st && st.getState().settings && st.getState().settings.sshBridgeUrl) || 'http://127.0.0.1:17320';
+    return String(raw).trim().replace(/\/+$/, '');
+  }
+
+  function buildSshBridgePayload(server) {
+    return {
+      name: server.name || server.host || 'node',
+      host: server.host || '',
+      sshPort: Number(server.sshPort) || 22,
+      sshUser: server.sshUser || 'root',
+      authType: server.authType || 'agent',
+      sshPrivateKey: server.sshPrivateKey || '',
+      sshPassword: server.sshPassword || '',
+      sshPassphrase: server.sshPassphrase || '',
+      bastionEnabled: Boolean(server.bastionEnabled),
+      bastionHost: server.bastionHost || '',
+      bastionPort: Number(server.bastionPort) || 22,
+      bastionUser: server.bastionUser || 'jump',
+      connectTimeoutMs: Number(server.connectTimeoutMs) || 8000,
+      gatewayProtocol: server.gatewayProtocol === 'http' ? 'http' : 'https',
+      gatewayPort: Number(server.gatewayPort) || 8443,
+      deployRoot: server.deployRoot || '/opt/mcp-relay',
+      token: server.token || '',
+      corsEnabled: server.corsEnabled !== false
+    };
+  }
+
+  function checkSshBridgeHealth(timeoutMs) {
+    var bridgeUrl = getSshBridgeUrl();
+    if (!bridgeUrl || typeof global.fetch !== 'function') {
+      return Promise.resolve({ available: false, bridgeUrl: bridgeUrl });
+    }
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = controller ? global.setTimeout(function () { controller.abort(); }, timeoutMs || 1200) : null;
+    return global.fetch(bridgeUrl + '/api/health', {
+      method: 'GET',
+      mode: 'cors',
+      signal: controller ? controller.signal : undefined
+    }).then(
+      function (res) {
+        if (timer) global.clearTimeout(timer);
+        if (!res.ok) return { available: false, bridgeUrl: bridgeUrl };
+        return res.json().then(function (d) {
+          return {
+            available: Boolean(d && d.ok),
+            bridgeUrl: bridgeUrl,
+            bridgeVersion: (d && d.bridgeVersion) || '1.0.0',
+            sshVersion: (d && d.sshVersion) || ''
+          };
+        }).catch(function () { return { available: false, bridgeUrl: bridgeUrl }; });
+      },
+      function () {
+        if (timer) global.clearTimeout(timer);
+        return { available: false, bridgeUrl: bridgeUrl };
+      }
+    );
+  }
+
+  adapter.checkSshBridgeHealth = checkSshBridgeHealth;
+
   function runLiveDiagnostics(server, notifyStep) {
     var st = getStore();
-    logConsole('INFO', server.name, 'diagnostics', 'Live Mode 正在探测 ' + getServerGatewayBaseUrl(server) + ' ...', 'diagnostics');
+    var bridgeUrl = getSshBridgeUrl();
+    logConsole('INFO', server.name, 'diagnostics', 'Live Mode 开始链路诊断 -> ' + server.host + ' (SSH :' + (server.sshPort || 22) + ' / Gateway :' + server.gatewayPort + ')', 'diagnostics');
 
-    return liveFetch(server, '/api/diagnostics', { method: 'POST' })
-      .catch(function (err) {
-        if (err && err.status === 404) {
-          return liveFetch(server, '/api/health', { method: 'GET' }).then(function (hRes) {
-            var h = hRes.data || {};
-            return {
-              elapsed: hRes.elapsed,
-              data: {
-                ok: true,
-                rttMs: hRes.elapsed,
-                agentVersion: h.agentVersion || '1.2.0',
-                runtimes: h.runtimes || {},
-                diskFreeGb: h.diskFreeGb,
-                checks: [
-                  { id: 'tcp', label: 'TCP 网关可达性', status: 'pass', latencyMs: hRes.elapsed, detail: getServerGatewayBaseUrl(server) + ' reachable' },
-                  { id: 'auth', label: 'Bearer Token 鉴权', status: 'pass', latencyMs: 2, detail: 'Token accepted by /api/health' },
-                  { id: 'runtime', label: '远端运行时探测', status: 'pass', latencyMs: 8, detail: 'Node ' + ((h.runtimes && h.runtimes.node) || 'detected') },
-                  { id: 'daemon', label: 'MCP Relay Agent 就绪', status: 'pass', latencyMs: 2, detail: 'agent v' + (h.agentVersion || '1.2.0') }
-                ]
+    return checkSshBridgeHealth(1200).then(function (bridge) {
+      if (bridge.available) {
+        logConsole('INFO', server.name, 'diagnostics', '检测到本机 SSH Bridge (' + bridgeUrl + ')，优先执行真实 SSH 鉴权与运行时探测...', 'diagnostics');
+        return global.fetch(bridgeUrl + '/api/ssh/test', {
+          method: 'POST',
+          mode: 'cors',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(buildSshBridgePayload(server))
+        }).then(function (res) {
+          return res.json().then(function (data) { return { okHttp: res.ok, data: data || {} }; });
+        }).then(function (wrapped) {
+          var d = wrapped.data || {};
+          var checks = Array.isArray(d.checks) ? d.checks : [];
+          checks.forEach(notifyStep);
+          var nextState = d.agentState || (d.sshOk ? 'bare' : 'offline');
+          var rt = Object.assign({ node: null, python3: null, uv: null, docker: null, bridge: nextState === 'ready' ? 'ready' : 'not_installed' }, d.runtimes || {});
+          if (st && server.id) {
+            st.updateServer(server.id, {
+              agentState: nextState,
+              agentVersion: d.agentVersion || (nextState === 'ready' ? (server.agentVersion || '1.3.0') : ''),
+              latencyMs: d.rttMs !== undefined ? d.rttMs : server.latencyMs,
+              runtimes: rt,
+              diskFreeGb: d.diskFreeGb !== undefined && d.diskFreeGb !== null ? d.diskFreeGb : server.diskFreeGb,
+              lastCheckedAt: new Date().toISOString(),
+              lastDiagnostics: checks
+            });
+          }
+          logConsole(
+            nextState === 'ready' ? 'SUCCESS' : (d.sshOk ? 'WARN' : 'ERROR'),
+            server.name,
+            'diagnostics',
+            nextState === 'ready'
+              ? ('SSH 与 Agent 网关全部通过 · RTT ' + (d.rttMs || 0) + 'ms · v' + (d.agentVersion || '1.3.0'))
+              : (d.sshOk
+                  ? ('SSH 连通与鉴权通过 (' + (d.rttMs || 0) + 'ms)，远端尚未安装 Agent，可直接点击「一键部署 Agent」')
+                  : ('SSH 连接失败: ' + (d.error || '请核对 IP、端口与密钥/密码'))),
+            'diagnostics'
+          );
+          return {
+            ok: nextState === 'ready',
+            sshOk: Boolean(d.sshOk),
+            rttMs: d.rttMs || null,
+            checks: checks,
+            agentState: nextState,
+            runtimes: rt,
+            viaSshBridge: true,
+            error: d.error || null
+          };
+        });
+      }
+
+      // No Local SSH Bridge running -> probe Agent HTTP/HTTPS gateway directly from browser
+      return liveFetch(server, '/api/diagnostics', { method: 'POST' })
+        .catch(function (err) {
+          if (err && err.status === 404) {
+            return liveFetch(server, '/api/health', { method: 'GET' }).then(function (hRes) {
+              var h = hRes.data || {};
+              return {
+                elapsed: hRes.elapsed,
+                data: {
+                  ok: true,
+                  rttMs: hRes.elapsed,
+                  agentVersion: h.agentVersion || '1.3.0',
+                  runtimes: h.runtimes || {},
+                  diskFreeGb: h.diskFreeGb,
+                  checks: [
+                    { id: 'tcp', label: 'TCP 网关可达性', status: 'pass', latencyMs: hRes.elapsed, detail: getServerGatewayBaseUrl(server) + ' reachable' },
+                    { id: 'auth', label: 'Bearer Token 鉴权', status: 'pass', latencyMs: 2, detail: 'Token accepted by /api/health' },
+                    { id: 'runtime', label: '远端运行时探测', status: 'pass', latencyMs: 8, detail: 'Node ' + ((h.runtimes && h.runtimes.node) || 'detected') },
+                    { id: 'daemon', label: 'MCP Relay Agent 就绪', status: 'pass', latencyMs: 2, detail: 'agent v' + (h.agentVersion || '1.3.0') }
+                  ]
+                }
+              };
+            });
+          }
+          throw err;
+        })
+        .then(function (diagRes) {
+          return liveFetch(server, '/api/health', { method: 'GET' })
+            .catch(function () { return { data: {} }; })
+            .then(function (healthRes) {
+              var d = diagRes.data || {};
+              var h = healthRes.data || {};
+              var checks = Array.isArray(d.checks) ? d.checks : [];
+              checks.forEach(notifyStep);
+              var rttMs = d.rttMs !== undefined ? d.rttMs : diagRes.elapsed;
+              var runtimes = Object.assign({ bridge: 'ready' }, h.runtimes || d.runtimes || {});
+              var agentVersion = h.agentVersion || d.agentVersion || '1.3.0';
+              if (st && server.id) {
+                st.updateServer(server.id, {
+                  agentState: 'ready',
+                  agentVersion: agentVersion,
+                  latencyMs: rttMs,
+                  runtimes: runtimes,
+                  diskFreeGb: h.diskFreeGb !== undefined ? h.diskFreeGb : server.diskFreeGb,
+                  lastCheckedAt: new Date().toISOString(),
+                  lastDiagnostics: checks
+                });
               }
-            };
-          });
-        }
-        throw err;
-      })
-      .then(function (diagRes) {
-        return liveFetch(server, '/api/health', { method: 'GET' })
-          .catch(function () { return { data: {} }; })
-          .then(function (healthRes) {
-            var d = diagRes.data || {};
-            var h = healthRes.data || {};
-            var checks = Array.isArray(d.checks) ? d.checks : [];
-            checks.forEach(notifyStep);
-            var rttMs = d.rttMs !== undefined ? d.rttMs : diagRes.elapsed;
-            var runtimes = Object.assign({ bridge: 'ready' }, h.runtimes || d.runtimes || {});
-            var agentVersion = h.agentVersion || d.agentVersion || '1.2.0';
-            if (st && server.id) {
-              st.updateServer(server.id, {
-                agentState: 'ready',
-                agentVersion: agentVersion,
-                latencyMs: rttMs,
-                runtimes: runtimes,
-                diskFreeGb: h.diskFreeGb !== undefined ? h.diskFreeGb : server.diskFreeGb,
-                lastCheckedAt: new Date().toISOString(),
-                lastDiagnostics: checks
-              });
-            }
-            logConsole('SUCCESS', server.name, 'diagnostics', 'Live Agent 诊断通过 · RTT ' + rttMs + 'ms · v' + agentVersion, 'diagnostics');
-            return { ok: true, rttMs: rttMs, checks: checks, agentState: 'ready', runtimes: runtimes };
-          });
-      })
-      .catch(function (err) {
-        var isAuthErr = err && (err.status === 401 || err.status === 403);
-        var checks = isAuthErr
-          ? [
-              { id: 'tcp', label: 'TCP 网关可达性', status: 'pass', latencyMs: err.elapsed || 20, detail: getServerGatewayBaseUrl(server) + ' reachable' },
-              { id: 'auth', label: 'Bearer Token 鉴权', status: 'fail', latencyMs: 0, detail: '401/403 Token 校验失败，请检查密钥' }
-            ]
-          : [
-              { id: 'tcp', label: 'TCP 网关可达性', status: 'fail', latencyMs: 0, detail: err.message }
-            ];
-        checks.forEach(notifyStep);
-        if (st && server.id) {
-          st.updateServer(server.id, {
-            agentState: isAuthErr ? 'degraded' : 'offline',
-            latencyMs: isAuthErr ? (err.elapsed || 20) : null,
-            lastCheckedAt: new Date().toISOString(),
-            lastDiagnostics: checks
-          });
-        }
-        logConsole('ERROR', server.name, 'diagnostics', 'Live 诊断失败: ' + err.message, 'diagnostics');
-        return {
-          ok: false,
-          rttMs: null,
-          checks: checks,
-          agentState: isAuthErr ? 'degraded' : 'offline',
-          runtimes: server.runtimes || {},
-          error: err.message
-        };
-      });
+              logConsole('SUCCESS', server.name, 'diagnostics', 'Live Agent 诊断通过 · RTT ' + rttMs + 'ms · v' + agentVersion, 'diagnostics');
+              return { ok: true, rttMs: rttMs, checks: checks, agentState: 'ready', runtimes: runtimes };
+            });
+        })
+        .catch(function (err) {
+          var isAuthErr = err && (err.status === 401 || err.status === 403);
+          var isMixed = Boolean(global.location && global.location.protocol === 'https:' && server.gatewayProtocol === 'http');
+          var checks = isAuthErr
+            ? [
+                { id: 'tcp', label: 'Agent 网关可达性', status: 'pass', latencyMs: err.elapsed || 20, detail: getServerGatewayBaseUrl(server) + ' reachable' },
+                { id: 'auth', label: 'Bearer Token 鉴权', status: 'fail', latencyMs: 0, detail: '401/403 Token 校验失败，请检查密钥' }
+              ]
+            : [
+                {
+                  id: 'ssh',
+                  label: 'SSH 连通性测试 (:' + (server.sshPort || 22) + ')',
+                  status: 'warn',
+                  latencyMs: 0,
+                  detail: '浏览器安全沙箱无法直连原生 SSH 端口；在本机运行 node agent/ssh-bridge.mjs 后，即可用你填写的 SSH 密码/私钥直接测试 SSH 并一键推送部署 Agent'
+                },
+                {
+                  id: 'tcp',
+                  label: 'Agent 网关直连探测 (:' + (server.gatewayPort || 8443) + ')',
+                  status: 'fail',
+                  latencyMs: 0,
+                  detail: isMixed
+                    ? ('HTTPS 网页无法直接请求 http://' + server.host + ':' + server.gatewayPort + '（浏览器 Mixed Content 拦截）；请配 HTTPS 域名反代，或本机运行 node agent/ssh-bridge.mjs 测试')
+                    : err.message
+                }
+              ];
+          checks.forEach(notifyStep);
+          if (st && server.id) {
+            st.updateServer(server.id, {
+              agentState: isAuthErr ? 'degraded' : (server.agentState === 'bare' ? 'bare' : 'offline'),
+              latencyMs: isAuthErr ? (err.elapsed || 20) : null,
+              lastCheckedAt: new Date().toISOString(),
+              lastDiagnostics: checks
+            });
+          }
+          logConsole('ERROR', server.name, 'diagnostics', 'Live 诊断未通过: ' + err.message, 'diagnostics');
+          return {
+            ok: false,
+            sshOk: false,
+            rttMs: null,
+            checks: checks,
+            agentState: isAuthErr ? 'degraded' : (server.agentState === 'bare' ? 'bare' : 'offline'),
+            runtimes: server.runtimes || {},
+            error: err.message
+          };
+        });
+    });
   }
 
   function runMockBootstrap(server, method, notifyStep) {
@@ -1298,62 +1431,71 @@
 
   function runLiveBootstrap(server, method, notifyStep) {
     var st = getStore();
-    notifyStep({ id: 'probe', label: '检测远端 Agent 健康接口', status: 'running', detail: getServerGatewayBaseUrl(server) + '/api/health' });
+    var bridgeUrl = getSshBridgeUrl();
+    notifyStep({ id: 'probe', label: '检测本机 SSH Bridge 与远端状态', status: 'running', detail: bridgeUrl + ' / ' + getServerGatewayBaseUrl(server) });
 
-    return liveFetch(server, '/api/health', { method: 'GET', timeoutMs: 4000 })
-      .then(function (res) {
-        var h = res.data || {};
-        var runtimes = Object.assign({ bridge: 'ready' }, h.runtimes || {});
-        notifyStep({ id: 'probe', label: '远端 Agent 已在线', status: 'done', detail: 'v' + (h.agentVersion || '1.2.0') + ' (' + res.elapsed + 'ms)' });
-        if (st && server.id) {
-          st.updateServer(server.id, {
-            agentState: 'ready',
-            agentVersion: h.agentVersion || '1.2.0',
-            bootstrapMethod: method,
-            latencyMs: res.elapsed,
-            runtimes: runtimes,
-            diskFreeGb: h.diskFreeGb !== undefined ? h.diskFreeGb : server.diskFreeGb,
-            lastCheckedAt: new Date().toISOString()
-          });
-        }
-        logConsole('SUCCESS', server.name, 'bootstrap', '已验证远端 Live Agent 就绪 (v' + (h.agentVersion || '1.2.0') + ')', 'logs');
-        return { ok: true, agentVersion: h.agentVersion || '1.2.0', runtimes: runtimes };
-      })
-      .catch(function () {
-        if (method === 'ssh-bridge') {
-          var bridgeUrl = (st && st.getState().settings.sshBridgeUrl) || 'http://127.0.0.1:17320';
-          notifyStep({ id: 'ssh-bridge', label: '调用本机 Local SSH Bridge', status: 'running', detail: bridgeUrl + '/api/bootstrap' });
-          return global.fetch(bridgeUrl.replace(/\/+$/, '') + '/api/bootstrap', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              name: server.name,
-              host: server.host,
-              sshPort: server.sshPort,
-              sshUser: server.sshUser,
-              authType: server.authType,
-              gatewayPort: server.gatewayPort,
-              deployRoot: server.deployRoot,
-              token: server.token,
-              corsEnabled: server.corsEnabled
-            })
-          }).then(function (res) {
-            if (!res.ok) throw new Error('Local SSH Bridge 返回 HTTP ' + res.status);
-            return res.json();
-          }).then(function () {
-            notifyStep({ id: 'ssh-bridge', label: 'SSH Bridge 安装完成', status: 'done', detail: '正在校验 /api/health...' });
-            return adapter.testServerConnection(server);
-          }).then(function (diag) {
-            if (!diag.ok) throw new Error('Agent 已部署但健康检查未通过，请查看防火墙配置');
-            return { ok: true, agentVersion: '1.2.0', runtimes: diag.runtimes };
-          });
-        }
+    return checkSshBridgeHealth(1200).then(function (bridge) {
+      if (bridge.available) {
+        notifyStep({ id: 'probe', label: '本机 SSH Bridge 已连接', status: 'done', detail: '将通过 SSH/SCP 直传本机 Agent 源码并启动服务' });
+        notifyStep({ id: 'ssh-bridge', label: 'SSH 上传 Agent 并注册守护进程', status: 'running', detail: server.sshUser + '@' + server.host + ':' + (server.sshPort || 22) });
+        return global.fetch(bridgeUrl + '/api/bootstrap', {
+          method: 'POST',
+          mode: 'cors',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(buildSshBridgePayload(server))
+        }).then(function (res) {
+          return res.json().then(function (data) { return { okHttp: res.ok, data: data || {} }; });
+        }).then(function (wrapped) {
+          var d = wrapped.data || {};
+          if (!wrapped.okHttp || !d.ok) {
+            throw new Error(d.error || 'SSH Bridge 部署失败');
+          }
+          if (Array.isArray(d.steps)) {
+            d.steps.forEach(notifyStep);
+          }
+          notifyStep({ id: 'ssh-bridge', label: 'SSH 一键安装与启动完成', status: 'done', detail: 'agent v' + (d.agentVersion || '1.3.0') + ' (' + (d.mode || 'systemd') + ')' });
+          if (st && server.id) {
+            st.updateServer(server.id, {
+              agentState: 'ready',
+              agentVersion: d.agentVersion || '1.3.0',
+              bootstrapMethod: method || 'ssh-bridge',
+              runtimes: d.runtimes || server.runtimes,
+              diskFreeGb: d.diskFreeGb !== undefined && d.diskFreeGb !== null ? d.diskFreeGb : server.diskFreeGb,
+              lastCheckedAt: new Date().toISOString()
+            });
+          }
+          logConsole('SUCCESS', server.name, 'bootstrap', '已通过本机 SSH Bridge 一键部署并启动 Agent v' + (d.agentVersion || '1.3.0'), 'logs');
+          return { ok: true, agentVersion: d.agentVersion || '1.3.0', runtimes: d.runtimes || {}, publicReachable: d.publicReachable };
+        });
+      }
 
-        var msg = '浏览器直连 Live Mode 无法直接发起原生 SSH；请复制下方 [' + method + '] 初始化脚本在目标服务器执行，执行完成后再次点击验证即可自动标记为 Agent Ready。';
-        notifyStep({ id: 'probe', label: '等待目标节点启动 Agent', status: 'fail', detail: msg });
-        logConsole('WARN', server.name, 'bootstrap', msg, 'logs');
-        throw new Error(msg);
-      });
+      // Fallback: probe Agent /api/health directly (if user already ran script via SSH)
+      return liveFetch(server, '/api/health', { method: 'GET', timeoutMs: 4000 })
+        .then(function (res) {
+          var h = res.data || {};
+          var runtimes = Object.assign({ bridge: 'ready' }, h.runtimes || {});
+          notifyStep({ id: 'probe', label: '远端 Agent 已在线', status: 'done', detail: 'v' + (h.agentVersion || '1.3.0') + ' (' + res.elapsed + 'ms)' });
+          if (st && server.id) {
+            st.updateServer(server.id, {
+              agentState: 'ready',
+              agentVersion: h.agentVersion || '1.3.0',
+              bootstrapMethod: method,
+              latencyMs: res.elapsed,
+              runtimes: runtimes,
+              diskFreeGb: h.diskFreeGb !== undefined ? h.diskFreeGb : server.diskFreeGb,
+              lastCheckedAt: new Date().toISOString()
+            });
+          }
+          logConsole('SUCCESS', server.name, 'bootstrap', '已验证远端 Live Agent 就绪 (v' + (h.agentVersion || '1.3.0') + ')', 'logs');
+          return { ok: true, agentVersion: h.agentVersion || '1.3.0', runtimes: runtimes };
+        })
+        .catch(function () {
+          var msg = '本机 SSH Bridge 未运行且远端 :'+ (server.gatewayPort || 8443) + ' 未响应。你可以在本机运行 "node agent/ssh-bridge.mjs" 后点此按钮一键 SSH 推送安装，或复制上方脚本手动在服务器执行。';
+          notifyStep({ id: 'probe', label: '等待启动 SSH Bridge 或手动运行脚本', status: 'fail', detail: msg });
+          logConsole('WARN', server.name, 'bootstrap', msg, 'logs');
+          throw new Error(msg);
+        });
+    });
   }
 
   function runMockDeploy(server, payload, meta, notifyStep) {
