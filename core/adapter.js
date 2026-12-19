@@ -876,23 +876,29 @@
       var sshUser = server.sshUser || 'root';
       var sshPort = Number(server.sshPort) || 22;
 
+      var rawBase = 'https://raw.githubusercontent.com/pytorchzero/mcp-relay-workbench/main/agent';
+
       if (bootMethod === 'docker') {
         return [
           '# MCP Relay Agent — Docker 一键部署 (' + name + ')',
+          'mkdir -p ' + shellQuote(deployRoot + '/agent') + ' ' + shellQuote(deployRoot + '/instances'),
+          'curl -fsSL ' + rawBase + '/server.mjs -o ' + shellQuote(deployRoot + '/agent/server.mjs'),
+          'curl -fsSL ' + rawBase + '/stdio-bridge.mjs -o ' + shellQuote(deployRoot + '/agent/stdio-bridge.mjs'),
+          'curl -fsSL ' + rawBase + '/package.json -o ' + shellQuote(deployRoot + '/agent/package.json'),
           'docker rm -f mcp-relay-agent 2>/dev/null || true',
           'docker run -d \\',
           '  --name mcp-relay-agent \\',
           '  --restart unless-stopped \\',
           '  -p ' + port + ':' + port + ' \\',
           '  -v ' + shellQuote(deployRoot) + ':' + shellQuote(deployRoot) + ' \\',
-          '  -e MCP_RELAY_NODE_NAME=' + shellQuote(name) + ' \\',
+          '  -e MCP_RELAY_NODE_ID=' + shellQuote(name) + ' \\',
           '  -e MCP_RELAY_PORT=' + port + ' \\',
           '  -e MCP_RELAY_TOKEN=' + shellQuote(token) + ' \\',
-          '  -e MCP_RELAY_DEPLOY_ROOT=' + shellQuote(deployRoot) + ' \\',
+          '  -e MCP_RELAY_ROOT=' + shellQuote(deployRoot) + ' \\',
           '  -e MCP_RELAY_CORS_ORIGIN=' + shellQuote(corsOrigin) + ' \\',
-          '  node:22-alpine sh -c "mkdir -p ' + deployRoot + ' && npx -y mcp-relay-agent@latest"',
+          '  node:22-alpine node ' + shellQuote(deployRoot + '/agent/server.mjs'),
           '',
-          '# 验证健康检查',
+          '# 验证健康检查（后续可在工作台「初始化与更新」中一键在线自更新，无需再次 SSH）',
           'curl -sk -H "Authorization: Bearer ' + token + '" ' + proto + '://' + host + ':' + port + '/api/health'
         ].join('\n');
       }
@@ -918,37 +924,45 @@
           '  -H "Content-Type: application/json" \\',
           '  -d ' + shellQuote(bridgePayload),
           '',
-          '# 方式 B：直接通过本机 SSH 隧道推送本仓库 agent/server.js 启动',
-          'scp -P ' + sshPort + ' ./agent/server.js ' + sshUser + '@' + host + ':' + deployRoot + '/server.js && \\',
+          '# 方式 B：直接通过本机 SSH 推送 agent/ 目录并后台启动',
+          'ssh -p ' + sshPort + ' ' + sshUser + '@' + host + ' "mkdir -p ' + deployRoot + '/agent ' + deployRoot + '/instances" && \\',
+          'scp -P ' + sshPort + ' ./agent/server.mjs ./agent/stdio-bridge.mjs ./agent/package.json ' + sshUser + '@' + host + ':' + deployRoot + '/agent/ && \\',
           'ssh -p ' + sshPort + ' ' + sshUser + '@' + host + ' \\',
-          '  "MCP_RELAY_PORT=' + port + ' MCP_RELAY_TOKEN=' + token + ' MCP_RELAY_DEPLOY_ROOT=' + deployRoot + ' MCP_RELAY_CORS_ORIGIN=' + corsOrigin + ' nohup node ' + deployRoot + '/server.js > ' + deployRoot + '/agent.log 2>&1 &"'
+          '  "MCP_RELAY_PORT=' + port + ' MCP_RELAY_TOKEN=' + token + ' MCP_RELAY_ROOT=' + deployRoot + ' MCP_RELAY_CORS_ORIGIN=' + corsOrigin + ' nohup node ' + deployRoot + '/agent/server.mjs > ' + deployRoot + '/agent.log 2>&1 &"'
         ].join('\n');
       }
 
-      // Default: systemd Bash install script
+      // Default: systemd Bash install script (auto-fetches latest server.mjs & stdio-bridge.mjs)
       return [
         '#!/usr/bin/env bash',
         'set -euo pipefail',
         '# ==============================================================',
-        '# MCP Relay Agent Systemd Bootstrap — Node: ' + name,
+        '# MCP Relay Agent Systemd 一键初始化 — Node: ' + name,
+        '# 首次执行后，后续更新可直接在工作台点击「一键拉取更新并重启」完成',
         '# ==============================================================',
-        'export MCP_RELAY_NODE_NAME=' + shellQuote(name),
+        'export MCP_RELAY_NODE_ID=' + shellQuote(name),
         'export MCP_RELAY_PORT=' + port,
         'export MCP_RELAY_TOKEN=' + shellQuote(token),
-        'export MCP_RELAY_DEPLOY_ROOT=' + shellQuote(deployRoot),
+        'export MCP_RELAY_ROOT=' + shellQuote(deployRoot),
         'export MCP_RELAY_CORS_ORIGIN=' + shellQuote(corsOrigin),
+        'RAW_BASE=' + shellQuote(rawBase),
         '',
-        'sudo mkdir -p "$MCP_RELAY_DEPLOY_ROOT/instances" /etc/mcp-relay',
+        'sudo mkdir -p "$MCP_RELAY_ROOT/agent" "$MCP_RELAY_ROOT/instances" /etc/mcp-relay',
+        'sudo curl -fsSL "$RAW_BASE/server.mjs" -o "$MCP_RELAY_ROOT/agent/server.mjs"',
+        'sudo curl -fsSL "$RAW_BASE/stdio-bridge.mjs" -o "$MCP_RELAY_ROOT/agent/stdio-bridge.mjs"',
+        'sudo curl -fsSL "$RAW_BASE/package.json" -o "$MCP_RELAY_ROOT/agent/package.json"',
+        '',
         'cat <<EOF | sudo tee /etc/mcp-relay/agent.env >/dev/null',
-        'MCP_RELAY_NODE_NAME=' + name,
+        'MCP_RELAY_NODE_ID=' + name,
         'MCP_RELAY_PORT=' + port,
         'MCP_RELAY_TOKEN=' + token,
-        'MCP_RELAY_DEPLOY_ROOT=' + deployRoot,
+        'MCP_RELAY_ROOT=' + deployRoot,
         'MCP_RELAY_CORS_ORIGIN=' + corsOrigin,
         'EOF',
         'sudo chmod 600 /etc/mcp-relay/agent.env',
         '',
-        '# 注册 systemd 守护服务（假设 agent/server.js 已放置于 $MCP_RELAY_DEPLOY_ROOT/agent/server.js）',
+        '# 注册 systemd 守护服务',
+        'NODE_BIN="$(command -v node || echo ' + shellQuote(server.nodePath || '/usr/bin/node') + ')"',
         'cat <<EOF | sudo tee /etc/systemd/system/mcp-relay-agent.service >/dev/null',
         '[Unit]',
         'Description=MCP Relay Remote Agent (' + name + ')',
@@ -959,7 +973,7 @@
         'Type=simple',
         'EnvironmentFile=/etc/mcp-relay/agent.env',
         'WorkingDirectory=' + deployRoot,
-        'ExecStart=' + (server.nodePath || '/usr/bin/node') + ' ' + deployRoot + '/agent/server.js',
+        'ExecStart=${NODE_BIN} ' + deployRoot + '/agent/server.mjs',
         'Restart=always',
         'RestartSec=3',
         '',
@@ -970,7 +984,7 @@
         'sudo systemctl daemon-reload',
         'sudo systemctl enable --now mcp-relay-agent.service',
         'sleep 1',
-        'curl -fsSk -H "Authorization: Bearer $MCP_RELAY_TOKEN" ' + proto + '://127.0.0.1:' + port + '/api/health'
+        'curl -fsSk -H "Authorization: Bearer $MCP_RELAY_TOKEN" http://127.0.0.1:' + port + '/api/health'
       ].join('\n');
     },
 
@@ -2113,6 +2127,204 @@
       logConsole('SUCCESS', (server && server.name) || 'mock', 'alerts', '[Mock] 已推送测试告警至 ' + (wh.name || wh.channel), 'logs');
       return { ok: true, httpStatus: 200, latencyMs: 84, responsePreview: '{"code":0,"msg":"success (mock)"}' };
     });
+  };
+
+  /* ---- Remote Agent One-Click Self-Update & Restart ---- */
+
+  adapter.DEFAULT_UPDATE_SOURCE_BASE = 'https://raw.githubusercontent.com/pytorchzero/mcp-relay-workbench/main/agent';
+
+  adapter.checkAgentUpdate = function (serverInput, sourceBase) {
+    var server = resolveServer(serverInput);
+    if (!server) return Promise.reject(new Error('请先选择目标服务器节点'));
+    var base = String(sourceBase || adapter.DEFAULT_UPDATE_SOURCE_BASE).trim().replace(/\/+$/, '');
+
+    if (isLiveMode()) {
+      return liveFetch(server, '/api/agent/check-update?sourceBase=' + encodeURIComponent(base), {
+        method: 'GET',
+        timeoutMs: 20000
+      }).then(function (res) {
+        var d = res.data || {};
+        logConsole(
+          d.hasUpdate ? 'WARN' : 'INFO',
+          server.name,
+          'self-update',
+          d.hasUpdate
+            ? ('检测到新版本可用: v' + (d.currentVersion || '?') + ' → v' + (d.remoteVersion || '?'))
+            : ('当前已是最新版本 v' + (d.currentVersion || '?')),
+          'logs'
+        );
+        return Object.assign({ ok: true }, d);
+      });
+    }
+
+    return sleep(260).then(function () {
+      var curVer = server.agentVersion || '1.2.0';
+      var remoteVer = '1.3.0';
+      var hasUpdate = curVer !== remoteVer;
+      return {
+        ok: true,
+        sourceBase: base,
+        currentVersion: curVer,
+        remoteVersion: remoteVer,
+        hasUpdate: hasUpdate,
+        supervisor: server.processManager || 'systemd',
+        files: [
+          { name: 'server.mjs', localHash: hasUpdate ? 'a1b2c3d4e5f6' : 'f9e8d7c6b5a4', remoteHash: 'f9e8d7c6b5a4', changed: hasUpdate, remoteBytes: 128400 },
+          { name: 'stdio-bridge.mjs', localHash: '887766554433', remoteHash: '887766554433', changed: false, remoteBytes: 24600 }
+        ],
+        checkedAt: new Date().toISOString()
+      };
+    });
+  };
+
+  adapter.selfUpdateAgent = function (serverInput, options, onStep) {
+    var server = resolveServer(serverInput);
+    var st = getStore();
+    if (!server) return Promise.reject(new Error('请先选择目标服务器节点'));
+    var opts = options || {};
+    var base = String(opts.sourceBase || adapter.DEFAULT_UPDATE_SOURCE_BASE).trim().replace(/\/+$/, '');
+    var autoRestart = opts.autoRestart !== false;
+    var notifyStep = function (step) {
+      if (typeof onStep === 'function') {
+        try { onStep(step); } catch (e) {}
+      }
+    };
+
+    if (!isLiveMode()) {
+      var prevVer = server.agentVersion || '1.2.0';
+      var nextVer = '1.3.0';
+      var stages = [
+        { id: 'fetch', label: '从更新源拉取最新 Agent 源码', detail: base + ' (server.mjs, stdio-bridge.mjs)' },
+        { id: 'verify', label: '执行 node --check 语法与完整性预检', detail: '全部模块语法校验通过，已自动备份旧版本' },
+        { id: 'swap', label: '原子替换远端 Agent 核心文件', detail: 'v' + prevVer + ' → v' + nextVer + ' 写入完成' },
+        { id: 'restart', label: '触发 Agent 平滑重启并等待恢复在线', detail: '健康探测 /api/health 200 OK (v' + nextVer + ')' }
+      ];
+      var chain = Promise.resolve();
+      stages.forEach(function (stage) {
+        chain = chain.then(function () {
+          notifyStep({ id: stage.id, label: stage.label, status: 'running', detail: '执行中...' });
+          return sleep(320).then(function () {
+            notifyStep({ id: stage.id, label: stage.label, status: 'done', detail: stage.detail });
+          });
+        });
+      });
+      return chain.then(function () {
+        if (st && server.id) {
+          st.updateServer(server.id, {
+            agentState: 'ready',
+            agentVersion: nextVer,
+            lastCheckedAt: new Date().toISOString()
+          });
+          if (typeof st.appendAuditEvent === 'function') {
+            st.appendAuditEvent({
+              serverId: server.id,
+              serverName: server.name,
+              type: 'lifecycle',
+              actor: 'self-update',
+              target: 'mcp-relay-agent',
+              status: 'ok',
+              latencyMs: 1280,
+              detail: '[Mock] 在线更新完成 v' + prevVer + ' → v' + nextVer
+            });
+          }
+        }
+        logConsole('SUCCESS', server.name, 'self-update', '[Mock] Agent 已完成自更新并重启 (v' + nextVer + ')', 'logs');
+        return {
+          ok: true,
+          previousVersion: prevVer,
+          nextVersion: nextVer,
+          supervisor: server.processManager || 'systemd',
+          restarting: autoRestart,
+          recovered: true
+        };
+      });
+    }
+
+    // Live Mode: POST /api/agent/self-update -> poll /api/health until recovered
+    notifyStep({ id: 'fetch', label: '从更新源拉取并校验最新 Agent 源码', status: 'running', detail: base });
+    logConsole('INFO', server.name, 'self-update', '正在触发远端 Agent 一键自更新 (' + base + ') ...', 'logs');
+
+    return liveFetch(server, '/api/agent/self-update', {
+      method: 'POST',
+      body: { sourceBase: base, autoRestart: autoRestart },
+      timeoutMs: 45000
+    }).then(
+      function (res) {
+        var d = res.data || {};
+        notifyStep({
+          id: 'fetch',
+          label: '从更新源拉取并校验最新 Agent 源码',
+          status: 'done',
+          detail: '拉取 ' + ((d.updatedFiles && d.updatedFiles.length) || 2) + ' 个文件并通过 node --check'
+        });
+        notifyStep({
+          id: 'swap',
+          label: '已备份旧版本并替换核心文件',
+          status: 'done',
+          detail: 'v' + (d.previousVersion || '?') + ' → v' + (d.nextVersion || '?') + ' · 托管模式: ' + (d.supervisor || 'standalone')
+        });
+
+        if (!autoRestart) {
+          if (st && server.id && d.nextVersion) {
+            st.updateServer(server.id, { agentVersion: d.nextVersion });
+          }
+          return Object.assign({ ok: true, recovered: true }, d);
+        }
+
+        notifyStep({
+          id: 'restart',
+          label: '等待远端 Agent 重启并恢复 /api/health',
+          status: 'running',
+          detail: '进程平滑重启中，自动轮询健康检查...'
+        });
+
+        var deadline = Date.now() + 20000;
+        function pollHealth() {
+          return sleep(900).then(function () {
+            return liveFetch(server, '/api/health', { method: 'GET', timeoutMs: 3000 }).then(
+              function (hRes) {
+                var h = hRes.data || {};
+                var liveVer = h.agentVersion || d.nextVersion || server.agentVersion;
+                notifyStep({
+                  id: 'restart',
+                  label: '远端 Agent 已重启恢复在线',
+                  status: 'done',
+                  detail: 'v' + liveVer + ' · RTT ' + hRes.elapsed + 'ms · uptime ' + (h.uptimeSec || 0) + 's'
+                });
+                if (st && server.id) {
+                  st.updateServer(server.id, {
+                    agentState: 'ready',
+                    agentVersion: liveVer,
+                    latencyMs: hRes.elapsed,
+                    lastCheckedAt: new Date().toISOString()
+                  });
+                }
+                logConsole('SUCCESS', server.name, 'self-update', '远端 Agent 自更新并重启恢复成功 (v' + liveVer + ')', 'logs');
+                return Object.assign({ ok: true, recovered: true, liveVersion: liveVer }, d);
+              },
+              function () {
+                if (Date.now() < deadline) return pollHealth();
+                notifyStep({
+                  id: 'restart',
+                  label: '文件已更新，等待守护进程拉起超时',
+                  status: 'warn',
+                  detail: '请稍后点击「测试连接」确认，或检查 systemd/Docker 日志'
+                });
+                logConsole('WARN', server.name, 'self-update', '文件已替换，但 20s 内未检测到恢复响应，请稍后重试健康检测', 'logs');
+                return Object.assign({ ok: true, recovered: false }, d);
+              }
+            );
+          });
+        }
+
+        return pollHealth();
+      },
+      function (err) {
+        notifyStep({ id: 'fetch', label: '远端自更新失败（原文件已保持未改动）', status: 'fail', detail: err.message });
+        logConsole('ERROR', server.name, 'self-update', '自更新失败: ' + err.message, 'logs');
+        throw err;
+      }
+    );
   };
 
   global.MCPRelay.adapter = adapter;

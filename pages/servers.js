@@ -55,7 +55,7 @@
   var SUB_TABS = [
     { id: 'ssh', label: '基础与 SSH' },
     { id: 'gateway', label: '网关与令牌' },
-    { id: 'bootstrap', label: '节点初始化 Bootstrap' },
+    { id: 'bootstrap', label: '初始化与一键更新' },
     { id: 'diagnostics', label: '连接诊断' },
     { id: 'mcps', label: '已部署 MCP' }
   ];
@@ -1493,6 +1493,76 @@
       '  flex-wrap: wrap;',
       '  gap: 12px;',
       '}',
+      '.srv-update-card {',
+      '  background: var(--bg-card);',
+      '  border: 1px solid var(--border-subtle);',
+      '  border-radius: 12px;',
+      '  padding: 24px 28px;',
+      '  margin-bottom: 20px;',
+      '}',
+      '.srv-update-head {',
+      '  display: flex;',
+      '  align-items: flex-start;',
+      '  justify-content: space-between;',
+      '  gap: 14px;',
+      '  flex-wrap: wrap;',
+      '  margin-bottom: 16px;',
+      '}',
+      '.srv-update-desc {',
+      '  font-size: 12.5px;',
+      '  color: var(--text-secondary);',
+      '  margin: 4px 0 0;',
+      '  line-height: 1.55;',
+      '}',
+      '.srv-update-source-row {',
+      '  display: flex;',
+      '  align-items: center;',
+      '  gap: 10px;',
+      '  flex-wrap: wrap;',
+      '  margin-bottom: 14px;',
+      '}',
+      '.srv-update-source-row .wb-input {',
+      '  flex: 1;',
+      '  min-width: 260px;',
+      '}',
+      '.srv-update-file-pills {',
+      '  display: flex;',
+      '  align-items: center;',
+      '  gap: 8px;',
+      '  flex-wrap: wrap;',
+      '  margin-bottom: 14px;',
+      '}',
+      '.srv-update-file-pill {',
+      '  display: inline-flex;',
+      '  align-items: center;',
+      '  gap: 6px;',
+      '  padding: 4px 10px;',
+      '  border-radius: 6px;',
+      '  font-size: 11.5px;',
+      '  background: var(--bg-inset);',
+      '  border: 1px solid var(--border-subtle);',
+      '  color: var(--text-secondary);',
+      '}',
+      '.srv-step-row {',
+      '  display: flex;',
+      '  align-items: center;',
+      '  gap: 10px;',
+      '  padding: 10px 14px;',
+      '  border-radius: 8px;',
+      '  background: var(--bg-inset);',
+      '  border: 1px solid var(--border-subtle);',
+      '  font-size: 12.5px;',
+      '}',
+      '.srv-step-label {',
+      '  font-weight: 500;',
+      '  color: var(--text-primary);',
+      '}',
+      '.srv-step-detail {',
+      '  margin-left: auto;',
+      '  font-size: 12px;',
+      '  color: var(--text-muted);',
+      '  font-family: var(--font-mono);',
+      '}',
       '.srv-step-list {',
       '  display: flex;',
       '  flex-direction: column;',
@@ -2001,7 +2071,9 @@
       bootstrapMethodByServer: {}, // serverId -> 'systemd' | 'docker' | 'ssh-bridge'
       diagRunByServer: {},         // serverId -> { running, checks, rttMs, updatedAt, error }
       bootstrapRunByServer: {},    // serverId -> { running, steps, ok, error }
+      updateStateByServer: {},     // serverId -> { checking, updating, sourceBase, checkResult, steps, error }
       batchHealth: { running: false, total: 0, completed: 0 },
+      batchUpdate: { running: false, total: 0, completed: 0 },
       autoSave: false,
       lastAutoSavedText: '',
       renderedPanelKey: null
@@ -3302,6 +3374,234 @@
       return '<div class="srv-step-list">' + stepsHtml + errHtml + '</div>';
     }
 
+    function getUpdateState(serverId) {
+      if (!uiState.updateStateByServer[serverId]) {
+        uiState.updateStateByServer[serverId] = {
+          checking: false,
+          updating: false,
+          sourceBase: (adapter && adapter.DEFAULT_UPDATE_SOURCE_BASE) || 'https://raw.githubusercontent.com/pytorchzero/mcp-relay-workbench/main/agent',
+          checkResult: null,
+          steps: [],
+          error: null
+        };
+      }
+      return uiState.updateStateByServer[serverId];
+    }
+
+    function renderSelfUpdateCardHtml(server) {
+      var u = getUpdateState(server.id);
+      var isReady = server.agentState === 'ready';
+      var curVer = server.agentVersion || (isReady ? '1.2.0' : '未安装');
+      var statusBadge = '<span class="wb-badge wb-badge-neutral">v' + esc(curVer) + '</span>';
+      if (!isReady) {
+        statusBadge = '<span class="wb-badge wb-badge-amber">需先完成首次初始化</span>';
+      } else if (u.checking) {
+        statusBadge = '<span class="wb-badge wb-badge-cyan"><span class="material-symbols-outlined srv-spin" style="font-size:12px;">progress_activity</span>正在比对 GitHub 源码...</span>';
+      } else if (u.updating) {
+        statusBadge = '<span class="wb-badge wb-badge-cyan"><span class="material-symbols-outlined srv-spin" style="font-size:12px;">progress_activity</span>正在拉取更新并重启...</span>';
+      } else if (u.checkResult) {
+        statusBadge = u.checkResult.hasUpdate
+          ? '<span class="wb-badge wb-badge-amber">发现新版本 v' + esc(u.checkResult.remoteVersion) + '</span>'
+          : '<span class="wb-badge wb-badge-emerald">已是最新 v' + esc(u.checkResult.currentVersion) + '</span>';
+      }
+
+      var filesHtml = '';
+      if (u.checkResult && Array.isArray(u.checkResult.files) && u.checkResult.files.length) {
+        filesHtml =
+          '<div class="srv-update-file-pills">' +
+            u.checkResult.files.map(function (f) {
+              var dotCls = f.changed ? 'wb-dot-amber' : 'wb-dot-emerald';
+              var hashStr = f.changed
+                ? ((f.localHash || 'none') + ' → ' + (f.remoteHash || '?'))
+                : (f.remoteHash || 'match');
+              return (
+                '<span class="srv-update-file-pill wb-mono">' +
+                  '<span class="wb-dot ' + dotCls + '"></span>' +
+                  '<span>' + esc(f.name) + '</span>' +
+                  '<span style="color:var(--text-muted);">' + esc(hashStr) + '</span>' +
+                '</span>'
+              );
+            }).join('') +
+          '</div>';
+      }
+
+      var stepsHtml = '';
+      if (u.steps && u.steps.length) {
+        stepsHtml = '<div class="srv-step-list" style="margin-top:14px;">' + u.steps.map(function (s) {
+          var icon = 'radio_button_unchecked';
+          var color = 'var(--text-muted)';
+          var spin = '';
+          if (s.status === 'done' || s.status === 'pass') { icon = 'check_circle'; color = 'var(--emerald)'; }
+          else if (s.status === 'running') { icon = 'progress_activity'; color = 'var(--accent)'; spin = ' srv-spin'; }
+          else if (s.status === 'warn') { icon = 'warning'; color = 'var(--amber)'; }
+          else if (s.status === 'fail') { icon = 'error'; color = 'var(--rose)'; }
+          return (
+            '<div class="srv-step-row">' +
+              '<span class="material-symbols-outlined' + spin + '" style="color:' + color + ';font-size:17px;">' + icon + '</span>' +
+              '<span class="srv-step-label">' + esc(s.label) + '</span>' +
+              '<span class="srv-step-detail">' + esc(s.detail || '') + '</span>' +
+            '</div>'
+          );
+        }).join('') + '</div>';
+      }
+
+      var errHtml = u.error
+        ? '<div class="srv-diag-tip" style="margin-left:0;margin-top:12px;background:var(--rose-soft);border-left-color:var(--rose);">' + esc(u.error) + '</div>'
+        : '';
+
+      return (
+        '<div class="srv-update-card" id="srv-self-update-card">' +
+          '<div class="srv-update-head">' +
+            '<div>' +
+              '<h2 class="srv-panel-title">远端 Agent 在线一键更新 (Self-Update)</h2>' +
+              '<p class="srv-update-desc">让远端 Agent 直接从 GitHub 或自定义镜像拉取最新 <code class="wb-mono">server.mjs</code> 与 <code class="wb-mono">stdio-bridge.mjs</code>，自动执行 <code class="wb-mono">node --check</code> 语法预检、备份旧版并平滑重启，后续升级无需手动 SSH。</p>' +
+            '</div>' +
+            statusBadge +
+          '</div>' +
+          '<div class="srv-update-source-row">' +
+            '<input type="text" class="wb-input wb-mono" id="srv-update-source-input" value="' + esc(u.sourceBase) + '" placeholder="https://raw.githubusercontent.com/pytorchzero/mcp-relay-workbench/main/agent" />' +
+            '<button type="button" class="wb-btn wb-btn-ghost wb-btn-sm" id="srv-update-reset-source" title="恢复 GitHub 官方默认更新源">官方源</button>' +
+          '</div>' +
+          filesHtml +
+          '<div class="wb-row" style="gap:10px;flex-wrap:wrap;justify-content:space-between;">' +
+            '<div class="wb-row" style="gap:10px;flex-wrap:wrap;">' +
+              '<button type="button" class="wb-btn wb-btn-primary wb-btn-sm" id="srv-run-self-update"' + ((!isReady || u.updating) ? ' disabled' : '') + '>' +
+                '<span class="material-symbols-outlined' + (u.updating ? ' srv-spin' : '') + '" style="font-size:15px;">' + (u.updating ? 'progress_activity' : 'cloud_download') + '</span>' +
+                '<span>' + (u.updating ? '正在拉取更新并重启...' : '一键拉取更新并重启 Agent') + '</span>' +
+              '</button>' +
+              '<button type="button" class="wb-btn wb-btn-ghost wb-btn-sm" id="srv-check-self-update"' + ((!isReady || u.checking || u.updating) ? ' disabled' : '') + '>' +
+                '<span class="material-symbols-outlined' + (u.checking ? ' srv-spin' : '') + '" style="font-size:15px;">' + (u.checking ? 'progress_activity' : 'refresh') + '</span>' +
+                '<span>' + (u.checking ? '检查中...' : '检查版本差异') + '</span>' +
+              '</button>' +
+            '</div>' +
+            '<span class="srv-hint wb-mono">' +
+              (isReady
+                ? '语法校验失败自动中止 · 替换前自动保留 .backup-* 回滚目录'
+                : '首次部署请先执行下方 Bootstrap 脚本，之后即可永久一键在线更新') +
+            '</span>' +
+          '</div>' +
+          stepsHtml +
+          errHtml +
+        '</div>'
+      );
+    }
+
+    function runCheckAgentUpdate(serverId) {
+      var srv = getServerById(serverId);
+      if (!srv || !adapter || typeof adapter.checkAgentUpdate !== 'function') return;
+      var u = getUpdateState(serverId);
+      if (u.checking || u.updating) return;
+      u.checking = true;
+      u.error = null;
+      if (uiState.selectedId === serverId && uiState.activeTab === 'bootstrap') {
+        renderBootstrapTab(srv);
+      }
+      adapter.checkAgentUpdate(getEffectiveServer(srv), u.sourceBase).then(
+        function (res) {
+          if (destroyed) return;
+          u.checking = false;
+          u.checkResult = res;
+          safeToast(
+            ui,
+            res.hasUpdate
+              ? (srv.name + ' 发现新版本 v' + res.remoteVersion + '，可一键更新')
+              : (srv.name + ' 已是最新版本 (v' + res.currentVersion + ')'),
+            res.hasUpdate ? 'info' : 'success'
+          );
+          if (uiState.selectedId === serverId && uiState.activeTab === 'bootstrap') {
+            renderBootstrapTab(getServerById(serverId) || srv);
+          }
+        },
+        function (err) {
+          if (destroyed) return;
+          u.checking = false;
+          u.error = (err && err.message) || '检查更新失败';
+          safeToast(ui, srv.name + ' 检查更新失败：' + u.error, 'error');
+          if (uiState.selectedId === serverId && uiState.activeTab === 'bootstrap') {
+            renderBootstrapTab(getServerById(serverId) || srv);
+          }
+        }
+      );
+    }
+
+    function runSelfUpdateAgent(serverId) {
+      var srv = getServerById(serverId);
+      if (!srv || !adapter || typeof adapter.selfUpdateAgent !== 'function') return Promise.resolve(false);
+      var u = getUpdateState(serverId);
+      if (u.updating) return Promise.resolve(false);
+      u.updating = true;
+      u.error = null;
+      u.steps = [];
+      if (uiState.selectedId === serverId && uiState.activeTab === 'bootstrap') {
+        renderBootstrapTab(srv);
+      }
+      return adapter.selfUpdateAgent(getEffectiveServer(srv), { sourceBase: u.sourceBase, autoRestart: true }, function (step) {
+        if (destroyed || !step) return;
+        var idx = u.steps.findIndex(function (s) { return s.id === step.id; });
+        if (idx >= 0) u.steps[idx] = step;
+        else u.steps.push(step);
+        if (uiState.selectedId === serverId && uiState.activeTab === 'bootstrap') {
+          var card = els.tabPanel.querySelector('#srv-self-update-card');
+          if (card) renderBootstrapTab(getServerById(serverId) || srv);
+        }
+      }).then(
+        function (res) {
+          if (destroyed) return true;
+          u.updating = false;
+          u.checkResult = {
+            hasUpdate: false,
+            currentVersion: res.liveVersion || res.nextVersion || '1.3.0',
+            remoteVersion: res.liveVersion || res.nextVersion || '1.3.0',
+            files: []
+          };
+          safeToast(ui, srv.name + ' Agent 已更新至 v' + (res.liveVersion || res.nextVersion || '1.3.0') + (res.recovered ? ' 并恢复在线' : ''), 'success');
+          if (uiState.selectedId === serverId && uiState.activeTab === 'bootstrap') {
+            renderBootstrapTab(getServerById(serverId) || srv);
+          }
+          renderNodeHeader(getServerById(serverId) || srv);
+          renderServerList();
+          return true;
+        },
+        function (err) {
+          if (destroyed) return false;
+          u.updating = false;
+          u.error = (err && err.message) || '自更新失败';
+          safeToast(ui, srv.name + ' 自更新失败：' + u.error, 'error');
+          if (uiState.selectedId === serverId && uiState.activeTab === 'bootstrap') {
+            renderBootstrapTab(getServerById(serverId) || srv);
+          }
+          return false;
+        }
+      );
+    }
+
+    function runBatchSelfUpdate() {
+      var readyList = getServers().filter(function (s) { return s.agentState === 'ready'; });
+      if (readyList.length === 0) {
+        safeToast(ui, '当前没有在线就绪（Agent Ready）的远端节点可更新', 'info');
+        return;
+      }
+      if (uiState.batchUpdate.running) return;
+      uiState.batchUpdate = { running: true, total: readyList.length, completed: 0 };
+      safeToast(ui, '开始批量在线更新 ' + readyList.length + ' 台在线节点 Agent...', 'info');
+      var okCount = 0;
+      var chain = Promise.resolve();
+      readyList.forEach(function (srv) {
+        chain = chain.then(function () {
+          if (destroyed) return;
+          return runSelfUpdateAgent(srv.id).then(function (ok) {
+            if (ok) okCount++;
+            uiState.batchUpdate.completed++;
+          });
+        });
+      });
+      chain.then(function () {
+        if (destroyed) return;
+        uiState.batchUpdate.running = false;
+        safeToast(ui, '批量更新完成：' + okCount + '/' + readyList.length + ' 台节点成功更新并重启', okCount === readyList.length ? 'success' : 'warn');
+      });
+    }
+
     function renderBootstrapTab(server) {
       var eff = getEffectiveServer(server);
       var method = getBootstrapMethod(server);
@@ -3320,10 +3620,11 @@
           '</div>'
         : '';
 
-      els.tabPanel.innerHTML =
+      var selfUpdateHtml = renderSelfUpdateCardHtml(server);
+      var bootstrapCardHtml =
         '<div class="srv-panel-card" id="srv-bootstrap-inner">' +
           '<div class="srv-panel-head">' +
-            '<h2 class="srv-panel-title">远程节点初始化 (Bootstrap Remote Agent)</h2>' +
+            '<h2 class="srv-panel-title">首次部署脚本 (Bootstrap Remote Agent)</h2>' +
             '<div class="srv-runtime-pills" id="srv-runtime-pills">' + renderBootstrapRuntimePills(server) + '</div>' +
           '</div>' +
           bareCallout +
@@ -3340,7 +3641,7 @@
           '</div>' +
           '<div class="srv-code-shell">' +
             '<div class="srv-code-toolbar">' +
-              '<span class="srv-code-filename" id="srv-bootstrap-filename">' + esc(methodObj.filename) + ' · 实时联动网关与令牌参数</span>' +
+              '<span class="srv-code-filename" id="srv-bootstrap-filename">' + esc(methodObj.filename) + ' · 自动拉取最新源码并联动令牌</span>' +
               '<div class="wb-row" style="gap:8px;">' +
                 '<button type="button" class="wb-btn wb-btn-sm" id="srv-copy-script">' +
                   '<span class="material-symbols-outlined" style="font-size:14px;">content_copy</span><span>复制脚本</span>' +
@@ -3356,7 +3657,7 @@
             '<div class="wb-row" style="gap:10px;flex-wrap:wrap;">' +
               '<button type="button" class="wb-btn wb-btn-primary wb-btn-sm" id="srv-run-bootstrap"' + (run.running ? ' disabled' : '') + '>' +
                 '<span class="material-symbols-outlined' + (run.running ? ' srv-spin' : '') + '" style="font-size:15px;">' + (run.running ? 'progress_activity' : 'rocket_launch') + '</span>' +
-                '<span>' + (run.running ? '正在初始化并握手验证...' : (server.agentState === 'ready' ? '更新 Agent / 重新验证握手' : '执行初始化 / 验证 Agent 握手')) + '</span>' +
+                '<span>' + (run.running ? '正在初始化并握手验证...' : (server.agentState === 'ready' ? '重新验证 Agent 握手' : '执行初始化 / 验证 Agent 握手')) + '</span>' +
               '</button>' +
               '<button type="button" class="wb-btn wb-btn-ghost wb-btn-sm" id="srv-open-console">' +
                 '<span class="material-symbols-outlined" style="font-size:15px;">terminal</span><span>打开底部日志抽屉</span>' +
@@ -3364,12 +3665,41 @@
             '</div>' +
             '<span class="srv-hint wb-mono" id="srv-bootstrap-mode-hint">' +
               (getSettings().connectionMode === 'live'
-                ? 'Live 模式：请先在远端运行脚本，再点击按钮验证握手'
+                ? 'Live 模式：首次安装请复制脚本在远端执行，之后可用上方卡片一键在线更新'
                 : 'Mock 模式：点击后模拟完整远端初始化并置为 Agent Ready') +
             '</span>' +
           '</div>' +
           '<div id="srv-bootstrap-progress">' + renderBootstrapProgressHtml(server.id) + '</div>' +
         '</div>';
+
+      els.tabPanel.innerHTML = isBare ? (bootstrapCardHtml + '<div style="height:20px;"></div>' + selfUpdateHtml) : (selfUpdateHtml + bootstrapCardHtml);
+
+      var srcInput = els.tabPanel.querySelector('#srv-update-source-input');
+      if (srcInput) {
+        srcInput.addEventListener('input', function () {
+          getUpdateState(server.id).sourceBase = srcInput.value;
+        });
+      }
+      var resetSrcBtn = els.tabPanel.querySelector('#srv-update-reset-source');
+      if (resetSrcBtn) {
+        resetSrcBtn.addEventListener('click', function () {
+          var defSrc = (adapter && adapter.DEFAULT_UPDATE_SOURCE_BASE) || 'https://raw.githubusercontent.com/pytorchzero/mcp-relay-workbench/main/agent';
+          getUpdateState(server.id).sourceBase = defSrc;
+          if (srcInput) srcInput.value = defSrc;
+        });
+      }
+      var checkUpdBtn = els.tabPanel.querySelector('#srv-check-self-update');
+      if (checkUpdBtn) {
+        checkUpdBtn.addEventListener('click', function () {
+          runCheckAgentUpdate(server.id);
+        });
+      }
+      var runUpdBtn = els.tabPanel.querySelector('#srv-run-self-update');
+      if (runUpdBtn) {
+        runUpdBtn.addEventListener('click', function () {
+          runSelfUpdateAgent(server.id);
+        });
+      }
 
       els.tabPanel.querySelectorAll('.srv-method-tab').forEach(function (tab) {
         tab.addEventListener('click', function () {
@@ -4341,6 +4671,7 @@
       _id: Date.now() + Math.random(),
       openCreateModal: handleOpenCreateModal,
       runBatchHealthCheck: runBatchHealthCheck,
+      runBatchSelfUpdate: runBatchSelfUpdate,
       onStateChange: handleExternalStateChange,
       cleanup: cleanup
     };
@@ -4380,6 +4711,19 @@
             onClick: function () {
               if (activeController) {
                 activeController.runBatchHealthCheck();
+              } else {
+                safeToast(ctx.ui, '请先切换到服务器配置页面', 'info');
+              }
+            }
+          },
+          {
+            id: 'servers-batch-update',
+            label: '一键更新全部节点',
+            icon: 'cloud_download',
+            variant: 'ghost',
+            onClick: function () {
+              if (activeController) {
+                activeController.runBatchSelfUpdate();
               } else {
                 safeToast(ctx.ui, '请先切换到服务器配置页面', 'info');
               }

@@ -6,14 +6,18 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
-import { URL } from 'node:url';
+import { URL, fileURLToPath } from 'node:url';
 import {
   StdioMcpProcess,
   ManagedHttpMcpProcess,
   buildSafeEnv,
 } from './stdio-bridge.mjs';
 
-const AGENT_VERSION = '1.2.0';
+const AGENT_VERSION = '1.3.0';
+const AGENT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_UPDATE_SOURCE_BASE =
+  process.env.MCP_RELAY_UPDATE_SOURCE ||
+  'https://raw.githubusercontent.com/pytorchzero/mcp-relay-workbench/main/agent';
 const MAX_DEPLOY_BODY_BYTES = 50 * 1024 * 1024; // 50 MB
 const MAX_JSON_BODY_BYTES = 5 * 1024 * 1024;    // 5 MB
 const SLUG_REGEX = /^[a-z0-9][a-z0-9-_]{0,62}$/;
@@ -1596,6 +1600,9 @@ async function handleHealth(req, res, corsHeaders) {
     {
       ok: true,
       agentVersion: AGENT_VERSION,
+      selfUpdateSupported: true,
+      supervisor: detectSupervisor(),
+      fileHashes: await getLocalAgentFileHashes(),
       hostname: config.nodeId,
       platform: process.platform,
       arch: process.arch,
@@ -3733,6 +3740,14 @@ async function routeRequest(req, res) {
     await handleHealth(req, res, corsHeaders);
     return;
   }
+  if (pathname === '/api/agent/check-update' && req.method === 'GET') {
+    await handleCheckAgentUpdate(req, res, urlObj, corsHeaders);
+    return;
+  }
+  if (pathname === '/api/agent/self-update' && req.method === 'POST') {
+    await handleSelfUpdateAgent(req, res, corsHeaders);
+    return;
+  }
   if (pathname === '/api/diagnostics' && req.method === 'POST') {
     await handleDiagnostics(req, res, corsHeaders);
     return;
@@ -3914,6 +3929,315 @@ const server = http.createServer((req, res) => {
 });
 
 let shuttingDown = false;
+
+/* ============================================================================
+ * 12. Agent Self-Update & Clean Restart Engine
+ * ========================================================================== */
+
+const SELF_UPDATE_REQUIRED_FILES = ['server.mjs', 'stdio-bridge.mjs'];
+const SELF_UPDATE_OPTIONAL_FILES = ['package.json'];
+
+function detectSupervisor() {
+  if (process.env.INVOCATION_ID || process.env.SYSTEMD_EXEC_PID) return 'systemd';
+  if (process.env.pm_id !== undefined || process.env.PM2_HOME) return 'pm2';
+  try {
+    if (fs.existsSync('/.dockerenv')) return 'docker';
+  } catch {
+    // ignore
+  }
+  return 'standalone';
+}
+
+function sha256Short(text) {
+  return crypto
+    .createHash('sha256')
+    .update(String(text || '').replace(/\r\n/g, '\n'), 'utf8')
+    .digest('hex')
+    .slice(0, 12);
+}
+
+async function getLocalAgentFileHashes() {
+  const out = {};
+  for (const name of SELF_UPDATE_REQUIRED_FILES) {
+    try {
+      const content = await fsp.readFile(path.join(AGENT_DIR, name), 'utf8');
+      out[name] = sha256Short(content);
+    } catch {
+      out[name] = null;
+    }
+  }
+  return out;
+}
+
+function validateUpdateSourceBase(raw) {
+  const candidate = String(raw || DEFAULT_UPDATE_SOURCE_BASE).trim().replace(/\/+$/, '');
+  let parsed;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    throw new HttpError(400, 'Invalid update source URL');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new HttpError(400, 'Update source URL must use http:// or https://');
+  }
+  return candidate;
+}
+
+async function fetchTextWithTimeout(url, timeoutMs = 15_000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'User-Agent': `mcp-relay-agent/${AGENT_VERSION}`,
+        'Cache-Control': 'no-cache',
+      },
+      signal: controller.signal,
+    });
+    const text = await res.text();
+    return { ok: res.ok, status: res.status, text };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function extractVersionFromServerSource(src) {
+  const m = String(src || '').match(/const\s+AGENT_VERSION\s*=\s*['"]([^'"]+)['"]/);
+  return m ? m[1] : null;
+}
+
+function runNodeSyntaxCheck(filePath) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      process.execPath,
+      ['--check', filePath],
+      { timeout: 10_000, maxBuffer: 256 * 1024, windowsHide: true },
+      (err, stdout, stderr) => {
+        if (err) {
+          reject(new Error((stderr || stdout || err.message || 'Syntax check failed').trim()));
+        } else {
+          resolve();
+        }
+      }
+    );
+  });
+}
+
+async function handleCheckAgentUpdate(req, res, urlObj, corsHeaders) {
+  const sourceBase = validateUpdateSourceBase(urlObj.searchParams.get('sourceBase'));
+  const localHashes = await getLocalAgentFileHashes();
+  const files = [];
+  let remoteVersion = null;
+  let anyChanged = false;
+
+  for (const name of SELF_UPDATE_REQUIRED_FILES) {
+    const remoteUrl = `${sourceBase}/${name}`;
+    const fetched = await fetchTextWithTimeout(remoteUrl, 15_000).catch((err) => {
+      throw new HttpError(502, `无法连接更新源 ${remoteUrl}: ${err.message}`);
+    });
+    if (!fetched.ok) {
+      throw new HttpError(502, `拉取 ${name} 失败: HTTP ${fetched.status} (${remoteUrl})`);
+    }
+    if (/^\s*<!DOCTYPE|^\s*<html/i.test(fetched.text)) {
+      throw new HttpError(502, `更新源返回了 HTML 页面而非 JS 源码 (${remoteUrl})`);
+    }
+    const remoteHash = sha256Short(fetched.text);
+    const localHash = localHashes[name] || null;
+    const changed = localHash !== remoteHash;
+    if (changed) anyChanged = true;
+    if (name === 'server.mjs') {
+      remoteVersion = extractVersionFromServerSource(fetched.text);
+    }
+    files.push({
+      name,
+      localHash,
+      remoteHash,
+      changed,
+      remoteBytes: Buffer.byteLength(fetched.text, 'utf8'),
+    });
+  }
+
+  sendJson(
+    res,
+    200,
+    {
+      ok: true,
+      sourceBase,
+      currentVersion: AGENT_VERSION,
+      remoteVersion: remoteVersion || AGENT_VERSION,
+      hasUpdate: anyChanged || (Boolean(remoteVersion) && remoteVersion !== AGENT_VERSION),
+      supervisor: detectSupervisor(),
+      files,
+      checkedAt: new Date().toISOString(),
+    },
+    corsHeaders
+  );
+}
+
+async function restartSelf(supervisor) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`\n[mcp-relay-agent] Self-update complete; restarting (supervisor=${supervisor})...`);
+
+  stopCronScheduler();
+  for (const sid of [...sseSessions.keys()]) {
+    closeSseSession(sid);
+  }
+  for (const logRes of [...activeLogStreams]) {
+    try {
+      logRes.end();
+    } catch {
+      // ignore
+    }
+    activeLogStreams.delete(logRes);
+  }
+
+  const stopProcs = [...instances.values()].map((rec) =>
+    rec.proc ? rec.proc.stop(3000).catch(() => {}) : Promise.resolve()
+  );
+
+  await Promise.allSettled([
+    ...stopProcs,
+    registrySaveQueue,
+    cronSaveQueue,
+    new Promise((resolve) => server.close(() => resolve())),
+  ]);
+
+  if (supervisor === 'standalone') {
+    try {
+      const child = spawn(process.execPath, process.argv.slice(1), {
+        cwd: process.cwd(),
+        env: process.env,
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      child.unref();
+      console.log(`[mcp-relay-agent] Spawned replacement standalone PID=${child.pid}.`);
+    } catch (err) {
+      console.error('[mcp-relay-agent] Failed to spawn replacement process:', err);
+    }
+  }
+  process.exit(0);
+}
+
+async function handleSelfUpdateAgent(req, res, corsHeaders) {
+  const startMs = Date.now();
+  let body = {};
+  try {
+    body = (await readJsonBody(req, MAX_JSON_BODY_BYTES)) || {};
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    body = {};
+  }
+
+  const sourceBase = validateUpdateSourceBase(body.sourceBase);
+  const autoRestart = body.autoRestart !== false;
+  const stamp = Date.now();
+  const stagingDir = path.join(AGENT_DIR, `.update-staging-${stamp}`);
+  const backupDir = path.join(AGENT_DIR, `.backup-${stamp}`);
+  const downloaded = new Map();
+
+  try {
+    await fsp.mkdir(stagingDir, { recursive: true });
+
+    // 1. Download required core files & optional manifest
+    for (const name of [...SELF_UPDATE_REQUIRED_FILES, ...SELF_UPDATE_OPTIONAL_FILES]) {
+      const isRequired = SELF_UPDATE_REQUIRED_FILES.includes(name);
+      const remoteUrl = `${sourceBase}/${name}`;
+      let fetched;
+      try {
+        fetched = await fetchTextWithTimeout(remoteUrl, 20_000);
+      } catch (err) {
+        if (isRequired) throw new HttpError(502, `下载 ${name} 失败: ${err.message}`);
+        continue;
+      }
+      if (!fetched.ok) {
+        if (isRequired) throw new HttpError(502, `下载 ${name} 失败: HTTP ${fetched.status}`);
+        continue;
+      }
+      if (!fetched.text || fetched.text.trim().length < 20 || /^\s*<!DOCTYPE|^\s*<html/i.test(fetched.text)) {
+        if (isRequired) throw new HttpError(400, `${name} 校验失败：内容为空或返回了 HTML 页面`);
+        continue;
+      }
+      const stagedPath = path.join(stagingDir, name);
+      await fsp.writeFile(stagedPath, fetched.text, 'utf8');
+      downloaded.set(name, { content: fetched.text, stagedPath });
+    }
+
+    // 2. Syntax pre-flight check on every required JS module BEFORE touching live files
+    for (const name of SELF_UPDATE_REQUIRED_FILES) {
+      const entry = downloaded.get(name);
+      if (!entry) throw new HttpError(400, `缺少必需文件: ${name}`);
+      try {
+        await runNodeSyntaxCheck(entry.stagedPath);
+      } catch (syntaxErr) {
+        throw new HttpError(400, `更新已中止（原文件未修改）：${name} 语法校验失败 — ${syntaxErr.message}`);
+      }
+    }
+
+    // 3. Backup existing live files for safe rollback
+    await fsp.mkdir(backupDir, { recursive: true });
+    for (const name of downloaded.keys()) {
+      const livePath = path.join(AGENT_DIR, name);
+      try {
+        await fsp.copyFile(livePath, path.join(backupDir, name));
+      } catch {
+        // ignore if optional file did not exist
+      }
+    }
+
+    // 4. Swap validated files into place
+    const updatedFiles = [];
+    for (const [name, entry] of downloaded.entries()) {
+      const livePath = path.join(AGENT_DIR, name);
+      await fsp.writeFile(livePath, entry.content, 'utf8');
+      updatedFiles.push({
+        name,
+        hash: sha256Short(entry.content),
+        bytes: Buffer.byteLength(entry.content, 'utf8'),
+      });
+    }
+
+    const nextVersion = extractVersionFromServerSource(downloaded.get('server.mjs')?.content) || AGENT_VERSION;
+    const supervisor = detectSupervisor();
+
+    recordAudit({
+      type: 'lifecycle',
+      actor: getRequestActor(req),
+      target: 'mcp-relay-agent',
+      status: 'ok',
+      latencyMs: Math.max(1, Date.now() - startMs),
+      detail: `Self-updated ${AGENT_VERSION} -> ${nextVersion} (${updatedFiles.map((f) => f.name).join(', ')})`,
+    });
+
+    sendJson(
+      res,
+      200,
+      {
+        ok: true,
+        sourceBase,
+        previousVersion: AGENT_VERSION,
+        nextVersion,
+        updatedFiles,
+        backupDir,
+        supervisor,
+        restarting: autoRestart,
+        updatedAt: new Date().toISOString(),
+      },
+      corsHeaders
+    );
+
+    if (autoRestart) {
+      setTimeout(() => {
+        restartSelf(supervisor).catch(() => process.exit(0));
+      }, 350);
+    }
+  } finally {
+    await fsp.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
 
 async function shutdown(signal) {
   if (shuttingDown) return;
