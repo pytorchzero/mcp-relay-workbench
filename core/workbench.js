@@ -704,6 +704,9 @@
               '</span>' +
               '<span class="wb-kbd">Ctrl K</span>' +
             '</button>' +
+            '<button type="button" class="wb-btn wb-btn-icon wb-btn-sm" id="wb-theme-toggle-btn" title="切换浅色 / 深色主题" aria-label="切换浅色 / 深色主题" style="height:32px;width:32px">' +
+              '<span class="material-symbols-outlined" style="font-size:16px">light_mode</span>' +
+            '</button>' +
             '<button type="button" class="wb-mode-pill" id="wb-mode-pill" title="点击切换 Mock 模拟 / Live 实连模式"></button>' +
             '<div class="wb-topbar-actions" id="wb-header-actions"></div>' +
             '<button type="button" class="wb-btn wb-btn-icon wb-btn-sm" id="wb-console-top-btn" title="切换底部控制台 (Ctrl+`)" style="display:none">' +
@@ -742,6 +745,7 @@
     els.serverTrigger = document.getElementById('wb-server-trigger');
     els.serverMenu = document.getElementById('wb-server-menu');
     els.cmdTrigger = document.getElementById('wb-cmd-trigger');
+    els.themeToggleBtn = document.getElementById('wb-theme-toggle-btn');
     els.modePill = document.getElementById('wb-mode-pill');
     els.headerActions = document.getElementById('wb-header-actions');
     els.consoleTopBtn = document.getElementById('wb-console-top-btn');
@@ -773,6 +777,10 @@
 
     els.cmdTrigger.addEventListener('click', openPalette);
 
+    if (els.themeToggleBtn) {
+      els.themeToggleBtn.addEventListener('click', toggleLightDarkTheme);
+    }
+
     els.modePill.addEventListener('click', toggleConnectionMode);
 
     els.consoleTopBtn.addEventListener('click', toggleConsoleCollapsed);
@@ -796,6 +804,22 @@
     if (!els.serverSwitcher) return;
     els.serverSwitcher.classList.remove('is-open');
     if (els.serverTrigger) els.serverTrigger.setAttribute('aria-expanded', 'false');
+  }
+
+  var lastDarkTheme = 'obsidian';
+
+  function toggleLightDarkTheme() {
+    var st = getStore();
+    var current = st.getState().settings.themeVariant || 'obsidian';
+    var next;
+    if (current === 'light') {
+      next = lastDarkTheme || 'obsidian';
+    } else {
+      lastDarkTheme = current;
+      next = 'light';
+    }
+    st.updateSettings({ themeVariant: next });
+    toast(next === 'light' ? '已切换至 Daylight 浅色模式' : '已切换至深色工作台模式', 'info', 1800);
   }
 
   function toggleConnectionMode() {
@@ -1009,6 +1033,18 @@
       }
     }
 
+    // Theme Quick Toggle Button
+    var currentTheme = state.settings.themeVariant || 'obsidian';
+    if (currentTheme !== 'light') {
+      lastDarkTheme = currentTheme;
+    }
+    if (els.themeToggleBtn) {
+      var isLightNow = currentTheme === 'light';
+      els.themeToggleBtn.title = isLightNow ? '切换为深色工作台' : '切换为 Daylight 浅色模式';
+      els.themeToggleBtn.innerHTML =
+        '<span class="material-symbols-outlined" style="font-size:16px">' + (isLightNow ? 'dark_mode' : 'light_mode') + '</span>';
+    }
+
     // Mock / Live Mode Pill
     var isLive = state.settings.connectionMode === 'live';
     if (els.modePill) {
@@ -1218,6 +1254,18 @@
       keywords: 'new add server node host 新增 服务器 节点',
       run: function () {
         navigate('servers', { createNew: true });
+      }
+    });
+
+    cmds.push({
+      group: '快捷操作',
+      icon: state.settings.themeVariant === 'light' ? 'dark_mode' : 'light_mode',
+      title: state.settings.themeVariant === 'light' ? '切换至深色工作台模式' : '切换至 Daylight 浅色模式',
+      subtitle: '当前主题: ' + (state.settings.themeVariant || 'obsidian'),
+      shortcut: 'Theme',
+      keywords: 'light dark theme mode 浅色 深色 主题 外观 日间 夜间',
+      run: function () {
+        toggleLightDarkTheme();
       }
     });
 

@@ -102,6 +102,20 @@
     return '#' + (toHex(mix(rgb.r)) + toHex(mix(rgb.g)) + toHex(mix(rgb.b))).toUpperCase();
   }
 
+  function darkenHex(rgb, amount) {
+    var mix = function (c) { return Math.max(0, Math.round(c * (1 - amount))); };
+    var toHex = function (n) { return n.toString(16).padStart(2, '0'); };
+    return '#' + (toHex(mix(rgb.r)) + toHex(mix(rgb.g)) + toHex(mix(rgb.b))).toUpperCase();
+  }
+
+  var LIGHT_ACCENT_MAP = {
+    '#22D3EE': '#0891B2',
+    '#3B82F6': '#2563EB',
+    '#D92672': '#BE185D',
+    '#10B981': '#059669',
+    '#F59E0B': '#D97706'
+  };
+
   function relativeLuminance(rgb) {
     var channels = [rgb.r, rgb.g, rgb.b].map(function (v) {
       var s = v / 255;
@@ -115,23 +129,34 @@
     var root = global.document.documentElement;
     var s = settings || {};
 
-    var theme = ['obsidian', 'carbon', 'plum'].indexOf(s.themeVariant) >= 0 ? s.themeVariant : 'obsidian';
+    var theme = ['obsidian', 'carbon', 'plum', 'light'].indexOf(s.themeVariant) >= 0 ? s.themeVariant : 'obsidian';
+    var isLight = theme === 'light';
     var density = ['compact', 'comfortable', 'spacious'].indexOf(s.density) >= 0 ? s.density : 'comfortable';
     var reducedMotion = Boolean(s.reducedMotion);
 
     root.setAttribute('data-theme', theme);
     root.setAttribute('data-density', density);
     root.setAttribute('data-reduced-motion', reducedMotion ? 'true' : 'false');
+    root.style.colorScheme = isLight ? 'light' : 'dark';
 
-    var rgb = parseHexColor(s.accentColor || '#22D3EE');
-    var hoverHex = lightenHex(rgb, 0.14);
-    var lum = relativeLuminance(rgb);
-    var fgHex = lum > 0.28 ? '#061318' : '#FFFFFF';
-    var soft = 'rgba(' + rgb.r + ', ' + rgb.g + ', ' + rgb.b + ', 0.13)';
-    var border = 'rgba(' + rgb.r + ', ' + rgb.g + ', ' + rgb.b + ', 0.36)';
-    var ring = 'rgba(' + rgb.r + ', ' + rgb.g + ', ' + rgb.b + ', 0.25)';
+    var baseRgb = parseHexColor(s.accentColor || '#22D3EE');
+    var effectiveRgb = baseRgb;
+    if (isLight) {
+      if (LIGHT_ACCENT_MAP[baseRgb.hex]) {
+        effectiveRgb = parseHexColor(LIGHT_ACCENT_MAP[baseRgb.hex]);
+      } else if (relativeLuminance(baseRgb) > 0.34) {
+        effectiveRgb = parseHexColor(darkenHex(baseRgb, 0.34));
+      }
+    }
 
-    root.style.setProperty('--accent', rgb.hex);
+    var hoverHex = isLight ? darkenHex(effectiveRgb, 0.14) : lightenHex(effectiveRgb, 0.14);
+    var lum = relativeLuminance(effectiveRgb);
+    var fgHex = lum > 0.34 ? '#061318' : '#FFFFFF';
+    var soft = 'rgba(' + effectiveRgb.r + ', ' + effectiveRgb.g + ', ' + effectiveRgb.b + ', ' + (isLight ? '0.10' : '0.13') + ')';
+    var border = 'rgba(' + effectiveRgb.r + ', ' + effectiveRgb.g + ', ' + effectiveRgb.b + ', ' + (isLight ? '0.32' : '0.36') + ')';
+    var ring = 'rgba(' + effectiveRgb.r + ', ' + effectiveRgb.g + ', ' + effectiveRgb.b + ', ' + (isLight ? '0.22' : '0.25') + ')';
+
+    root.style.setProperty('--accent', effectiveRgb.hex);
     root.style.setProperty('--accent-hover', hoverHex);
     root.style.setProperty('--accent-soft', soft);
     root.style.setProperty('--accent-border', border);

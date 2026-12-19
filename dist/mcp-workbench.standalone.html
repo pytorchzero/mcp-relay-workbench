@@ -132,6 +132,110 @@ html[data-theme="plum"] {
   --text-muted: #746B8E;
 }
 
+/* Daylight Crisp Light Theme */
+html[data-theme="light"] {
+  --bg-chrome: #F6F7FA;
+  --bg-canvas: #F1F4F9;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #EAEFF6;
+  --bg-inset: #F4F6FA;
+
+  --border-subtle: rgba(15, 23, 42, 0.06);
+  --border-default: rgba(15, 23, 42, 0.10);
+  --border-strong: rgba(15, 23, 42, 0.18);
+
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+
+  --accent: #0891B2;
+  --accent-hover: #0E7490;
+  --accent-soft: rgba(8, 145, 178, 0.10);
+  --accent-border: rgba(8, 145, 178, 0.32);
+  --accent-ring: rgba(8, 145, 178, 0.22);
+  --accent-fg: #FFFFFF;
+  --border-accent: var(--accent-border);
+
+  --emerald: #059669;
+  --emerald-soft: rgba(5, 150, 105, 0.10);
+  --emerald-border: rgba(5, 150, 105, 0.28);
+
+  --amber: #D97706;
+  --amber-soft: rgba(217, 119, 6, 0.10);
+  --amber-border: rgba(217, 119, 6, 0.28);
+
+  --rose: #E11D48;
+  --rose-soft: rgba(225, 29, 72, 0.09);
+  --rose-border: rgba(225, 29, 72, 0.26);
+
+  --violet: #7C3AED;
+  --violet-soft: rgba(124, 58, 237, 0.10);
+  --violet-border: rgba(124, 58, 237, 0.26);
+
+  --cyan: #0891B2;
+  --cyan-soft: rgba(8, 145, 178, 0.10);
+  --cyan-border: rgba(8, 145, 178, 0.30);
+}
+
+html[data-theme="light"] .wb-card,
+html[data-theme="light"] .mh-mcp-card,
+html[data-theme="light"] .mh-panel,
+html[data-theme="light"] .st-section,
+html[data-theme="light"] .srv-card {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+html[data-theme="light"] .wb-server-menu,
+html[data-theme="light"] .wb-modal,
+html[data-theme="light"] .wb-drawer,
+html[data-theme="light"] .wb-palette,
+html[data-theme="light"] .wb-toast {
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.12), 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+html[data-theme="light"] .wb-modal-backdrop,
+html[data-theme="light"] .wb-drawer-backdrop,
+html[data-theme="light"] .wb-palette-backdrop {
+  background: rgba(15, 23, 42, 0.32);
+}
+
+html[data-theme="light"] .wb-console-entry:hover,
+html[data-theme="light"] .wb-table tbody tr:hover {
+  background: rgba(15, 23, 42, 0.03);
+}
+
+html[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.16);
+}
+
+html[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.28);
+}
+
+html[data-theme="light"] .wb-switch-track {
+  background: rgba(15, 23, 42, 0.14);
+}
+
+html[data-theme="light"] .wb-switch input:checked + .wb-switch-track {
+  background: var(--accent);
+}
+
+html[data-theme="light"] .wb-btn-primary {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.10);
+}
+
+html[data-theme="light"] .wb-mode-pill.is-live {
+  color: #059669;
+  border-color: rgba(5, 150, 105, 0.28);
+  background: rgba(5, 150, 105, 0.08);
+}
+
+html[data-theme="light"] .wb-mode-pill.is-mock {
+  color: #7C3AED;
+  border-color: rgba(124, 58, 237, 0.28);
+  background: rgba(124, 58, 237, 0.08);
+}
+
 /* Density Presets */
 html[data-density="compact"] {
   --card-pad: 16px;
@@ -2310,7 +2414,9 @@ code, pre, kbd, .wb-mono {
     progress_activity: '<path d="M12 3a9 9 0 1 1-9 9"/>',
     radio_button_unchecked: '<circle cx="12" cy="12" r="8.5"/>',
     running: '<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="8.5"/>',
-    live: '<circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M7.5 16.5a6.4 6.4 0 0 1 0-9M16.5 7.5a6.4 6.4 0 0 1 0 9"/>'
+    live: '<circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M7.5 16.5a6.4 6.4 0 0 1 0-9M16.5 7.5a6.4 6.4 0 0 1 0 9"/>',
+    light_mode: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>',
+    dark_mode: '<path d="M20.2 14.5A8.2 8.2 0 1 1 9.5 3.8a6.5 6.5 0 0 0 10.7 10.7z"/>'
   };
 
   var FALLBACK_PATH = '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="12" cy="12" r="2.5"/>';
@@ -3568,6 +3674,20 @@ code, pre, kbd, .wb-mono {
     return '#' + (toHex(mix(rgb.r)) + toHex(mix(rgb.g)) + toHex(mix(rgb.b))).toUpperCase();
   }
 
+  function darkenHex(rgb, amount) {
+    var mix = function (c) { return Math.max(0, Math.round(c * (1 - amount))); };
+    var toHex = function (n) { return n.toString(16).padStart(2, '0'); };
+    return '#' + (toHex(mix(rgb.r)) + toHex(mix(rgb.g)) + toHex(mix(rgb.b))).toUpperCase();
+  }
+
+  var LIGHT_ACCENT_MAP = {
+    '#22D3EE': '#0891B2',
+    '#3B82F6': '#2563EB',
+    '#D92672': '#BE185D',
+    '#10B981': '#059669',
+    '#F59E0B': '#D97706'
+  };
+
   function relativeLuminance(rgb) {
     var channels = [rgb.r, rgb.g, rgb.b].map(function (v) {
       var s = v / 255;
@@ -3581,23 +3701,34 @@ code, pre, kbd, .wb-mono {
     var root = global.document.documentElement;
     var s = settings || {};
 
-    var theme = ['obsidian', 'carbon', 'plum'].indexOf(s.themeVariant) >= 0 ? s.themeVariant : 'obsidian';
+    var theme = ['obsidian', 'carbon', 'plum', 'light'].indexOf(s.themeVariant) >= 0 ? s.themeVariant : 'obsidian';
+    var isLight = theme === 'light';
     var density = ['compact', 'comfortable', 'spacious'].indexOf(s.density) >= 0 ? s.density : 'comfortable';
     var reducedMotion = Boolean(s.reducedMotion);
 
     root.setAttribute('data-theme', theme);
     root.setAttribute('data-density', density);
     root.setAttribute('data-reduced-motion', reducedMotion ? 'true' : 'false');
+    root.style.colorScheme = isLight ? 'light' : 'dark';
 
-    var rgb = parseHexColor(s.accentColor || '#22D3EE');
-    var hoverHex = lightenHex(rgb, 0.14);
-    var lum = relativeLuminance(rgb);
-    var fgHex = lum > 0.28 ? '#061318' : '#FFFFFF';
-    var soft = 'rgba(' + rgb.r + ', ' + rgb.g + ', ' + rgb.b + ', 0.13)';
-    var border = 'rgba(' + rgb.r + ', ' + rgb.g + ', ' + rgb.b + ', 0.36)';
-    var ring = 'rgba(' + rgb.r + ', ' + rgb.g + ', ' + rgb.b + ', 0.25)';
+    var baseRgb = parseHexColor(s.accentColor || '#22D3EE');
+    var effectiveRgb = baseRgb;
+    if (isLight) {
+      if (LIGHT_ACCENT_MAP[baseRgb.hex]) {
+        effectiveRgb = parseHexColor(LIGHT_ACCENT_MAP[baseRgb.hex]);
+      } else if (relativeLuminance(baseRgb) > 0.34) {
+        effectiveRgb = parseHexColor(darkenHex(baseRgb, 0.34));
+      }
+    }
 
-    root.style.setProperty('--accent', rgb.hex);
+    var hoverHex = isLight ? darkenHex(effectiveRgb, 0.14) : lightenHex(effectiveRgb, 0.14);
+    var lum = relativeLuminance(effectiveRgb);
+    var fgHex = lum > 0.34 ? '#061318' : '#FFFFFF';
+    var soft = 'rgba(' + effectiveRgb.r + ', ' + effectiveRgb.g + ', ' + effectiveRgb.b + ', ' + (isLight ? '0.10' : '0.13') + ')';
+    var border = 'rgba(' + effectiveRgb.r + ', ' + effectiveRgb.g + ', ' + effectiveRgb.b + ', ' + (isLight ? '0.32' : '0.36') + ')';
+    var ring = 'rgba(' + effectiveRgb.r + ', ' + effectiveRgb.g + ', ' + effectiveRgb.b + ', ' + (isLight ? '0.22' : '0.25') + ')';
+
+    root.style.setProperty('--accent', effectiveRgb.hex);
     root.style.setProperty('--accent-hover', hoverHex);
     root.style.setProperty('--accent-soft', soft);
     root.style.setProperty('--accent-border', border);
@@ -6456,6 +6587,9 @@ code, pre, kbd, .wb-mono {
               '</span>' +
               '<span class="wb-kbd">Ctrl K</span>' +
             '</button>' +
+            '<button type="button" class="wb-btn wb-btn-icon wb-btn-sm" id="wb-theme-toggle-btn" title="切换浅色 / 深色主题" aria-label="切换浅色 / 深色主题" style="height:32px;width:32px">' +
+              '<span class="material-symbols-outlined" style="font-size:16px">light_mode</span>' +
+            '</button>' +
             '<button type="button" class="wb-mode-pill" id="wb-mode-pill" title="点击切换 Mock 模拟 / Live 实连模式"></button>' +
             '<div class="wb-topbar-actions" id="wb-header-actions"></div>' +
             '<button type="button" class="wb-btn wb-btn-icon wb-btn-sm" id="wb-console-top-btn" title="切换底部控制台 (Ctrl+`)" style="display:none">' +
@@ -6494,6 +6628,7 @@ code, pre, kbd, .wb-mono {
     els.serverTrigger = document.getElementById('wb-server-trigger');
     els.serverMenu = document.getElementById('wb-server-menu');
     els.cmdTrigger = document.getElementById('wb-cmd-trigger');
+    els.themeToggleBtn = document.getElementById('wb-theme-toggle-btn');
     els.modePill = document.getElementById('wb-mode-pill');
     els.headerActions = document.getElementById('wb-header-actions');
     els.consoleTopBtn = document.getElementById('wb-console-top-btn');
@@ -6525,6 +6660,10 @@ code, pre, kbd, .wb-mono {
 
     els.cmdTrigger.addEventListener('click', openPalette);
 
+    if (els.themeToggleBtn) {
+      els.themeToggleBtn.addEventListener('click', toggleLightDarkTheme);
+    }
+
     els.modePill.addEventListener('click', toggleConnectionMode);
 
     els.consoleTopBtn.addEventListener('click', toggleConsoleCollapsed);
@@ -6548,6 +6687,22 @@ code, pre, kbd, .wb-mono {
     if (!els.serverSwitcher) return;
     els.serverSwitcher.classList.remove('is-open');
     if (els.serverTrigger) els.serverTrigger.setAttribute('aria-expanded', 'false');
+  }
+
+  var lastDarkTheme = 'obsidian';
+
+  function toggleLightDarkTheme() {
+    var st = getStore();
+    var current = st.getState().settings.themeVariant || 'obsidian';
+    var next;
+    if (current === 'light') {
+      next = lastDarkTheme || 'obsidian';
+    } else {
+      lastDarkTheme = current;
+      next = 'light';
+    }
+    st.updateSettings({ themeVariant: next });
+    toast(next === 'light' ? '已切换至 Daylight 浅色模式' : '已切换至深色工作台模式', 'info', 1800);
   }
 
   function toggleConnectionMode() {
@@ -6761,6 +6916,18 @@ code, pre, kbd, .wb-mono {
       }
     }
 
+    // Theme Quick Toggle Button
+    var currentTheme = state.settings.themeVariant || 'obsidian';
+    if (currentTheme !== 'light') {
+      lastDarkTheme = currentTheme;
+    }
+    if (els.themeToggleBtn) {
+      var isLightNow = currentTheme === 'light';
+      els.themeToggleBtn.title = isLightNow ? '切换为深色工作台' : '切换为 Daylight 浅色模式';
+      els.themeToggleBtn.innerHTML =
+        '<span class="material-symbols-outlined" style="font-size:16px">' + (isLightNow ? 'dark_mode' : 'light_mode') + '</span>';
+    }
+
     // Mock / Live Mode Pill
     var isLive = state.settings.connectionMode === 'live';
     if (els.modePill) {
@@ -6970,6 +7137,18 @@ code, pre, kbd, .wb-mono {
       keywords: 'new add server node host 新增 服务器 节点',
       run: function () {
         navigate('servers', { createNew: true });
+      }
+    });
+
+    cmds.push({
+      group: '快捷操作',
+      icon: state.settings.themeVariant === 'light' ? 'dark_mode' : 'light_mode',
+      title: state.settings.themeVariant === 'light' ? '切换至深色工作台模式' : '切换至 Daylight 浅色模式',
+      subtitle: '当前主题: ' + (state.settings.themeVariant || 'obsidian'),
+      shortcut: 'Theme',
+      keywords: 'light dark theme mode 浅色 深色 主题 外观 日间 夜间',
+      run: function () {
+        toggleLightDarkTheme();
       }
     });
 
@@ -16099,23 +16278,42 @@ code, pre, kbd, .wb-mono {
     {
       id: 'obsidian',
       name: 'Obsidian 深邃暗黑',
-      hex: '#0B0D12',
+      hex: '#0E1017',
       surface: '#0C0E15',
-      dot: '#1B2030'
+      dot: '#1B2030',
+      textColor: '#F1F5F9',
+      hexColor: '#94A3B8',
+      dotBorder: 'rgba(255,255,255,0.22)'
     },
     {
       id: 'carbon',
       name: 'Carbon 暗夜炭黑',
-      hex: '#121417',
+      hex: '#101013',
       surface: '#111216',
-      dot: '#282930'
+      dot: '#282930',
+      textColor: '#FAFAFA',
+      hexColor: '#A1A1AA',
+      dotBorder: 'rgba(255,255,255,0.22)'
     },
     {
       id: 'plum',
       name: 'Plum 微光紫黑',
-      hex: '#121015',
+      hex: '#130F1D',
       surface: '#161124',
-      dot: '#5B3FA8'
+      dot: '#5B3FA8',
+      textColor: '#F4F1FA',
+      hexColor: '#ABA3C2',
+      dotBorder: 'rgba(255,255,255,0.22)'
+    },
+    {
+      id: 'light',
+      name: 'Daylight 清爽浅色',
+      hex: '#F1F4F9',
+      surface: '#F8FAFC',
+      dot: '#E2E8F0',
+      textColor: '#0F172A',
+      hexColor: '#64748B',
+      dotBorder: 'rgba(15,23,42,0.18)'
     }
   ];
 
@@ -16652,11 +16850,14 @@ code, pre, kbd, .wb-mono {
       '  max-width: 100%;',
       '}',
 
-      /* Minimalist Dark Theme Variant Cards (Stitch v2) */
+      /* Minimalist Theme Variant Cards (Dark + Daylight Light) */
       '.st-theme-grid {',
       '  display: grid;',
-      '  grid-template-columns: repeat(3, minmax(0, 1fr));',
-      '  gap: 14px;',
+      '  grid-template-columns: repeat(4, minmax(0, 1fr));',
+      '  gap: 12px;',
+      '}',
+      '@media (max-width: 900px) {',
+      '  .st-theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }',
       '}',
       '.st-theme-card {',
       '  display: flex;',
@@ -17288,12 +17489,12 @@ code, pre, kbd, .wb-mono {
       return (
         '<button type="button" class="st-theme-card' + (active ? ' is-active' : '') + '" data-theme-variant="' + t.id + '" aria-pressed="' + String(active) + '" style="background:' + t.surface + ';">' +
           '<div class="st-theme-top">' +
-            '<span class="st-theme-swatch" style="background:' + t.dot + ';"></span>' +
+            '<span class="st-theme-swatch" style="background:' + t.dot + ';border-color:' + (t.dotBorder || 'rgba(255,255,255,0.22)') + ';"></span>' +
             '<span class="material-symbols-outlined st-theme-check">check_circle</span>' +
           '</div>' +
           '<div>' +
-            '<div class="st-theme-name">' + safeEscape(ctx, t.name) + '</div>' +
-            '<div class="st-theme-hex">' + safeEscape(ctx, t.hex) + '</div>' +
+            '<div class="st-theme-name" style="color:' + (t.textColor || '#F1F5F9') + ';">' + safeEscape(ctx, t.name) + '</div>' +
+            '<div class="st-theme-hex" style="color:' + (t.hexColor || '#94A3B8') + ';">' + safeEscape(ctx, t.hex) + '</div>' +
           '</div>' +
         '</button>'
       );
@@ -18063,14 +18264,14 @@ code, pre, kbd, .wb-mono {
               '<!-- 1. 外观 Appearance -->' +
               '<section class="st-section' + sectionHiddenClass('appearance') + '" id="settings-sec-appearance" data-section="appearance">' +
                 '<div class="st-sec-head">' +
-                  '<h2 class="st-sec-title">外观与暗黑主题</h2>' +
-                  '<p class="st-sec-desc">自定义工作台暗黑表面层级、强调色、字体与界面密度，所有更改实时生效</p>' +
+                  '<h2 class="st-sec-title">外观与主题</h2>' +
+                  '<p class="st-sec-desc">自定义工作台深色/浅色主题、强调色、字体与界面密度，所有更改实时生效</p>' +
                 '</div>' +
 
                 '<div class="st-row is-stack">' +
                   '<div>' +
-                    '<div class="st-field-label">暗黑主题变体</div>' +
-                    '<div class="st-field-desc">选择适合当前环境光线的暗黑表面色调</div>' +
+                    '<div class="st-field-label">主题模式与变体</div>' +
+                    '<div class="st-field-desc">提供 3 款暗黑工作台变体与 1 款 Daylight 清爽浅色模式，支持顶栏一键切换</div>' +
                   '</div>' +
                   '<div class="st-theme-grid" data-role="theme-grid">' +
                     renderThemeSwatchesHtml(settings.themeVariant, ctx) +

@@ -21,23 +21,42 @@
     {
       id: 'obsidian',
       name: 'Obsidian 深邃暗黑',
-      hex: '#0B0D12',
+      hex: '#0E1017',
       surface: '#0C0E15',
-      dot: '#1B2030'
+      dot: '#1B2030',
+      textColor: '#F1F5F9',
+      hexColor: '#94A3B8',
+      dotBorder: 'rgba(255,255,255,0.22)'
     },
     {
       id: 'carbon',
       name: 'Carbon 暗夜炭黑',
-      hex: '#121417',
+      hex: '#101013',
       surface: '#111216',
-      dot: '#282930'
+      dot: '#282930',
+      textColor: '#FAFAFA',
+      hexColor: '#A1A1AA',
+      dotBorder: 'rgba(255,255,255,0.22)'
     },
     {
       id: 'plum',
       name: 'Plum 微光紫黑',
-      hex: '#121015',
+      hex: '#130F1D',
       surface: '#161124',
-      dot: '#5B3FA8'
+      dot: '#5B3FA8',
+      textColor: '#F4F1FA',
+      hexColor: '#ABA3C2',
+      dotBorder: 'rgba(255,255,255,0.22)'
+    },
+    {
+      id: 'light',
+      name: 'Daylight 清爽浅色',
+      hex: '#F1F4F9',
+      surface: '#F8FAFC',
+      dot: '#E2E8F0',
+      textColor: '#0F172A',
+      hexColor: '#64748B',
+      dotBorder: 'rgba(15,23,42,0.18)'
     }
   ];
 
@@ -574,11 +593,14 @@
       '  max-width: 100%;',
       '}',
 
-      /* Minimalist Dark Theme Variant Cards (Stitch v2) */
+      /* Minimalist Theme Variant Cards (Dark + Daylight Light) */
       '.st-theme-grid {',
       '  display: grid;',
-      '  grid-template-columns: repeat(3, minmax(0, 1fr));',
-      '  gap: 14px;',
+      '  grid-template-columns: repeat(4, minmax(0, 1fr));',
+      '  gap: 12px;',
+      '}',
+      '@media (max-width: 900px) {',
+      '  .st-theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }',
       '}',
       '.st-theme-card {',
       '  display: flex;',
@@ -1210,12 +1232,12 @@
       return (
         '<button type="button" class="st-theme-card' + (active ? ' is-active' : '') + '" data-theme-variant="' + t.id + '" aria-pressed="' + String(active) + '" style="background:' + t.surface + ';">' +
           '<div class="st-theme-top">' +
-            '<span class="st-theme-swatch" style="background:' + t.dot + ';"></span>' +
+            '<span class="st-theme-swatch" style="background:' + t.dot + ';border-color:' + (t.dotBorder || 'rgba(255,255,255,0.22)') + ';"></span>' +
             '<span class="material-symbols-outlined st-theme-check">check_circle</span>' +
           '</div>' +
           '<div>' +
-            '<div class="st-theme-name">' + safeEscape(ctx, t.name) + '</div>' +
-            '<div class="st-theme-hex">' + safeEscape(ctx, t.hex) + '</div>' +
+            '<div class="st-theme-name" style="color:' + (t.textColor || '#F1F5F9') + ';">' + safeEscape(ctx, t.name) + '</div>' +
+            '<div class="st-theme-hex" style="color:' + (t.hexColor || '#94A3B8') + ';">' + safeEscape(ctx, t.hex) + '</div>' +
           '</div>' +
         '</button>'
       );
@@ -1985,14 +2007,14 @@
               '<!-- 1. 外观 Appearance -->' +
               '<section class="st-section' + sectionHiddenClass('appearance') + '" id="settings-sec-appearance" data-section="appearance">' +
                 '<div class="st-sec-head">' +
-                  '<h2 class="st-sec-title">外观与暗黑主题</h2>' +
-                  '<p class="st-sec-desc">自定义工作台暗黑表面层级、强调色、字体与界面密度，所有更改实时生效</p>' +
+                  '<h2 class="st-sec-title">外观与主题</h2>' +
+                  '<p class="st-sec-desc">自定义工作台深色/浅色主题、强调色、字体与界面密度，所有更改实时生效</p>' +
                 '</div>' +
 
                 '<div class="st-row is-stack">' +
                   '<div>' +
-                    '<div class="st-field-label">暗黑主题变体</div>' +
-                    '<div class="st-field-desc">选择适合当前环境光线的暗黑表面色调</div>' +
+                    '<div class="st-field-label">主题模式与变体</div>' +
+                    '<div class="st-field-desc">提供 3 款暗黑工作台变体与 1 款 Daylight 清爽浅色模式，支持顶栏一键切换</div>' +
                   '</div>' +
                   '<div class="st-theme-grid" data-role="theme-grid">' +
                     renderThemeSwatchesHtml(settings.themeVariant, ctx) +
