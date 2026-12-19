@@ -8,36 +8,39 @@
   "screens": [
     {
       "key": "mcp-hub",
-      "screenId": "e5ced2daab3744d5a62f8d7c2d1fa0ef",
-      "title": "MCP Relay — MCP 部署与状态工作台",
+      "screenId": "c01f53b96ead4ee3bbca8088c1035f70",
+      "previousScreenId": "e5ced2daab3744d5a62f8d7c2d1fa0ef",
+      "title": "MCP Relay — MCP 部署与状态工作台 (极简版)",
       "deviceType": "DESKTOP",
       "width": 2560,
       "height": 2048,
-      "htmlFileResource": "projects/12410702572149276851/files/0ffc1ab689634edf854644d0c2df800d",
-      "screenshotFileResource": "projects/12410702572149276851/files/8fc7a700c8b14781ad6c7580d05a55f4",
-      "localHtml": "stitch-screens/mcp-hub.stitch.html"
+      "htmlFileResource": "projects/12410702572149276851/files/2fbb641bdad04719bfbf81b37248fc57",
+      "screenshotFileResource": "projects/12410702572149276851/files/9f72e44859494d838404db3550a651c3",
+      "localPreview": "stitch-screens/mcp-hub-v2.stitch.png"
     },
     {
       "key": "servers",
-      "screenId": "bb02bb828ce04cc08b9e8373c81e4050",
-      "title": "MCP Relay — 服务器配置与节点初始化",
+      "screenId": "5e3b0480491c4413a40ae8d1ecd0cb1a",
+      "previousScreenId": "bb02bb828ce04cc08b9e8373c81e4050",
+      "title": "MCP Relay — 服务器配置与节点初始化 (极简版)",
       "deviceType": "DESKTOP",
       "width": 2560,
       "height": 2048,
-      "htmlFileResource": "projects/12410702572149276851/files/cdaf211aa6e54d48b27bfeca87579df2",
-      "screenshotFileResource": "projects/12410702572149276851/files/1f18d3c264ae444c914eef3e06651f64",
-      "localHtml": "stitch-screens/servers.stitch.html"
+      "htmlFileResource": "projects/12410702572149276851/files/5f319250ab7e4473adc90e285651aea7",
+      "screenshotFileResource": "projects/12410702572149276851/files/b3bd3a3cc7164e80af84b4834e329177",
+      "localPreview": "stitch-screens/servers-v2.stitch.png"
     },
     {
       "key": "settings",
-      "screenId": "60088dba0b3446e596264bcb497bdb7a",
-      "title": "MCP Relay — 工作台设置与扩展",
+      "screenId": "bcc9fafd22374625ac3dd52f3073a73a",
+      "previousScreenId": "60088dba0b3446e596264bcb497bdb7a",
+      "title": "MCP Relay — 工作台设置与扩展 (极简版)",
       "deviceType": "DESKTOP",
       "width": 2560,
       "height": 2048,
-      "htmlFileResource": "projects/12410702572149276851/files/8195f075c4e445788a082735b7a69a59",
-      "screenshotFileResource": "projects/12410702572149276851/files/d791059445db44cd81c4c5928d3b1ec3",
-      "localHtml": "stitch-screens/settings.stitch.html"
+      "htmlFileResource": "projects/12410702572149276851/files/a27791b148cd4085bcd904d51520b757",
+      "screenshotFileResource": "projects/12410702572149276851/files/e22ae1a029dd48c3a6fa43095e3a3eef",
+      "localPreview": "stitch-screens/settings-v2.stitch.png"
     }
   ]
 }

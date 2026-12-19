@@ -10,11 +10,11 @@
   var DEFAULT_IGNORE_PATTERNS = '.git, node_modules, .venv, __pycache__, .DS_Store';
 
   var CATEGORIES = [
-    { id: 'appearance', label: '外观 Appearance', shortLabel: '外观', icon: 'palette' },
-    { id: 'general', label: '通用与连接 General', shortLabel: '通用与连接', icon: 'cable' },
-    { id: 'deploy', label: '部署默认策略 Deploy', shortLabel: '部署策略', icon: 'rocket_launch' },
-    { id: 'security', label: '安全与数据管理 Security', shortLabel: '安全与备份', icon: 'shield_lock' },
-    { id: 'extensions', label: '子页面扩展注册表 Extensions', shortLabel: '扩展注册表', icon: 'extension' }
+    { id: 'appearance', label: '外观 Appearance' },
+    { id: 'general', label: '通用与连接 General' },
+    { id: 'deploy', label: '部署默认策略 Deploy' },
+    { id: 'security', label: '安全与数据管理 Security' },
+    { id: 'extensions', label: '子页面扩展注册表 Extensions' }
   ];
 
   var THEME_VARIANTS = [
@@ -22,22 +22,22 @@
       id: 'obsidian',
       name: 'Obsidian 深邃暗黑',
       hex: '#0B0D12',
-      desc: '深邃黑曜石层级，极致低眩光对比度',
-      preview: { chrome: '#0B0D12', canvas: '#11131A', card: '#171A23', elevated: '#1F2430' }
+      surface: '#0C0E15',
+      dot: '#1B2030'
     },
     {
       id: 'carbon',
       name: 'Carbon 暗夜炭黑',
       hex: '#121417',
-      desc: '中性石墨炭黑质感，清爽理性工程风',
-      preview: { chrome: '#09090B', canvas: '#101013', card: '#17171B', elevated: '#222228' }
+      surface: '#111216',
+      dot: '#282930'
     },
     {
       id: 'plum',
       name: 'Plum 微光紫黑',
       hex: '#121015',
-      desc: '微薰深紫黑曜氛围，灵感源自夜间终端',
-      preview: { chrome: '#0D0A14', canvas: '#130F1D', card: '#1B1528', elevated: '#251E37' }
+      surface: '#161124',
+      dot: '#5B3FA8'
     }
   ];
 
@@ -166,6 +166,17 @@
       .replace(/'/g, '&#39;');
   }
 
+  function normalizeHex(val) {
+    if (typeof val !== 'string') return null;
+    var trimmed = val.trim();
+    if (!trimmed) return null;
+    if (trimmed.charAt(0) !== '#') trimmed = '#' + trimmed;
+    if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) {
+      return trimmed.toUpperCase();
+    }
+    return null;
+  }
+
   function normalizeSettings(raw) {
     var s = raw || {};
     return {
@@ -197,24 +208,13 @@
     };
   }
 
-  function normalizeHex(val) {
-    if (typeof val !== 'string') return null;
-    var trimmed = val.trim();
-    if (!trimmed) return null;
-    if (trimmed.charAt(0) !== '#') trimmed = '#' + trimmed;
-    if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) {
-      return trimmed.toUpperCase();
-    }
-    return null;
-  }
-
   function getMonoStack(fontName) {
     for (var i = 0; i < MONO_FONT_OPTIONS.length; i++) {
       if (MONO_FONT_OPTIONS[i].value === fontName) {
         return MONO_FONT_OPTIONS[i].stack;
       }
     }
-    return "var(--font-mono)";
+    return 'var(--font-mono)';
   }
 
   function formatDateStamp() {
@@ -307,425 +307,348 @@
     style.id = STYLE_ID;
     style.textContent = [
       '.st-page {',
-      '  max-width: 1080px;',
+      '  max-width: 1040px;',
       '  margin: 0 auto;',
-      '  padding: 4px 0 48px;',
+      '  padding: 4px 0 56px;',
       '  color: var(--text-primary);',
       '  font-family: var(--font-body);',
       '}',
+
+      /* Calm Page Header */
       '.st-header {',
       '  display: flex;',
       '  align-items: flex-end;',
       '  justify-content: space-between;',
-      '  gap: 16px;',
-      '  padding-bottom: 16px;',
-      '  margin-bottom: 22px;',
-      '  border-bottom: 1px solid var(--border-subtle);',
+      '  gap: 20px;',
+      '  margin-bottom: 32px;',
       '  flex-wrap: wrap;',
       '}',
       '.st-header-title {',
       '  margin: 0;',
       '  font-family: var(--font-display);',
-      '  font-size: 20px;',
+      '  font-size: 22px;',
       '  font-weight: 600;',
-      '  letter-spacing: -0.02em;',
+      '  letter-spacing: -0.025em;',
       '  color: var(--text-primary);',
-      '  line-height: 1.35;',
+      '  line-height: 1.3;',
       '}',
       '.st-header-sub {',
-      '  margin: 8px 0 0;',
-      '  font-size: 12.5px;',
+      '  margin: 6px 0 0;',
+      '  font-size: 13px;',
       '  color: var(--text-secondary);',
       '  line-height: 1.55;',
       '}',
-      '.st-header-meta {',
-      '  display: flex;',
-      '  align-items: center;',
-      '  gap: 8px;',
-      '  flex-wrap: wrap;',
+      '.st-ver-pill {',
+      '  font-family: var(--font-mono);',
+      '  font-size: 11.5px;',
+      '  color: var(--text-muted);',
+      '  padding: 4px 10px;',
+      '  border-radius: 6px;',
+      '  background: var(--bg-card);',
+      '  border: 1px solid var(--border-subtle);',
+      '  white-space: nowrap;',
       '}',
+
+      /* Centered 2-Column Layout */
       '.st-layout {',
       '  display: grid;',
-      '  grid-template-columns: 224px minmax(0, 1fr);',
-      '  gap: 24px;',
+      '  grid-template-columns: 196px minmax(0, 1fr);',
+      '  gap: 36px;',
       '  align-items: start;',
       '}',
+
+      /* Ultra-clean Borderless Left Rail */
       '.st-nav-rail {',
       '  position: sticky;',
-      '  top: 14px;',
+      '  top: 12px;',
       '  display: flex;',
       '  flex-direction: column;',
-      '  gap: 12px;',
       '}',
       '.st-nav-list {',
       '  display: flex;',
       '  flex-direction: column;',
-      '  gap: 4px;',
+      '  gap: 6px;',
       '}',
       '.st-cat-btn {',
       '  width: 100%;',
       '  display: flex;',
       '  align-items: center;',
       '  justify-content: space-between;',
-      '  gap: 8px;',
-      '  padding: 9px 11px;',
-      '  border-radius: var(--radius-md);',
+      '  gap: 6px;',
+      '  padding: 9px 11px 9px 12px;',
+      '  border-radius: 8px;',
       '  border: 1px solid transparent;',
       '  background: transparent;',
       '  color: var(--text-secondary);',
       '  font-family: var(--font-body);',
       '  font-size: 12.5px;',
-      '  font-weight: 500;',
+      '  font-weight: 450;',
+      '  letter-spacing: -0.01em;',
       '  text-align: left;',
       '  cursor: pointer;',
-      '  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;',
+      '  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;',
       '}',
       '.st-cat-btn:hover {',
-      '  background: var(--bg-card);',
+      '  background: rgba(255, 255, 255, 0.03);',
       '  color: var(--text-primary);',
       '}',
       '.st-cat-btn.is-active {',
       '  background: var(--bg-card);',
+      '  border-color: var(--border-subtle);',
       '  color: var(--accent);',
-      '  border-color: var(--border-accent);',
-      '}',
-      '.st-cat-left {',
-      '  display: flex;',
-      '  align-items: center;',
-      '  gap: 8px;',
-      '  min-width: 0;',
-      '}',
-      '.st-cat-icon {',
-      '  font-size: 16px;',
-      '  opacity: 0.85;',
-      '  flex-shrink: 0;',
+      '  font-weight: 500;',
       '}',
       '.st-cat-label {',
       '  overflow: hidden;',
       '  text-overflow: ellipsis;',
       '  white-space: nowrap;',
-      '}',
-      '.st-cat-right {',
-      '  display: flex;',
-      '  align-items: center;',
-      '  gap: 6px;',
-      '  flex-shrink: 0;',
+      '  min-width: 0;',
       '}',
       '.st-cat-dot {',
-      '  width: 6px;',
-      '  height: 6px;',
+      '  width: 5.5px;',
+      '  height: 5.5px;',
       '  border-radius: 9999px;',
       '  background: var(--accent);',
       '  opacity: 0;',
-      '  transform: scale(0.6);',
-      '  transition: opacity 140ms ease, transform 140ms ease;',
+      '  transform: scale(0.5);',
+      '  flex-shrink: 0;',
+      '  transition: opacity 150ms ease, transform 150ms ease;',
       '}',
       '.st-cat-btn.is-active .st-cat-dot {',
       '  opacity: 1;',
       '  transform: scale(1);',
       '}',
-      '.st-cat-count {',
-      '  font-family: var(--font-mono);',
-      '  font-size: 10.5px;',
-      '  padding: 1px 6px;',
-      '  border-radius: 9999px;',
-      '  background: var(--bg-elevated);',
-      '  color: var(--text-secondary);',
-      '  border: 1px solid var(--border-subtle);',
+      '.st-rail-footer {',
+      '  margin-top: 22px;',
+      '  padding-top: 14px;',
+      '  border-top: 1px solid var(--border-subtle);',
       '}',
-      '.st-view-toggle {',
-      '  display: grid;',
-      '  grid-template-columns: 1fr 1fr;',
-      '  gap: 2px;',
-      '  padding: 3px;',
-      '  border-radius: var(--radius-md);',
-      '  background: var(--bg-inset);',
-      '  border: 1px solid var(--border-subtle);',
-      '}',
-      '.st-view-btn {',
-      '  border: 1px solid transparent;',
-      '  background: transparent;',
-      '  color: var(--text-muted);',
-      '  font-size: 11.5px;',
-      '  font-weight: 500;',
-      '  padding: 5px 6px;',
-      '  border-radius: var(--radius-sm);',
-      '  cursor: pointer;',
-      '  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;',
-      '}',
-      '.st-view-btn:hover {',
-      '  color: var(--text-secondary);',
-      '}',
-      '.st-view-btn.is-active {',
-      '  background: var(--bg-elevated);',
-      '  color: var(--text-primary);',
-      '  border-color: var(--border-default);',
-      '}',
-      '.st-summary-box {',
-      '  padding: 12px;',
-      '  border-radius: var(--radius-lg);',
-      '  background: var(--bg-card);',
-      '  border: 1px solid var(--border-subtle);',
-      '  display: flex;',
-      '  flex-direction: column;',
-      '  gap: 8px;',
-      '}',
-      '.st-summary-title {',
-      '  font-size: 11px;',
-      '  font-weight: 600;',
-      '  text-transform: uppercase;',
-      '  letter-spacing: 0.06em;',
-      '  color: var(--text-muted);',
-      '}',
-      '.st-summary-row {',
-      '  display: flex;',
-      '  align-items: center;',
-      '  justify-content: space-between;',
-      '  gap: 8px;',
-      '  font-size: 11.5px;',
-      '}',
-      '.st-summary-k {',
-      '  color: var(--text-muted);',
-      '}',
-      '.st-summary-v {',
-      '  font-family: var(--font-mono);',
-      '  color: var(--text-primary);',
-      '  font-size: 11.5px;',
+      '.st-rail-toggle {',
+      '  width: 100%;',
       '  display: inline-flex;',
       '  align-items: center;',
-      '  gap: 5px;',
+      '  gap: 6px;',
+      '  padding: 6px 12px;',
+      '  border-radius: 6px;',
+      '  border: none;',
+      '  background: transparent;',
+      '  color: var(--text-muted);',
+      '  font-size: 12px;',
+      '  font-weight: 450;',
+      '  text-align: left;',
+      '  cursor: pointer;',
+      '  transition: color 140ms ease, background 140ms ease;',
       '}',
-      '.st-summary-swatch {',
-      '  width: 9px;',
-      '  height: 9px;',
-      '  border-radius: 9999px;',
-      '  display: inline-block;',
-      '  background: var(--accent);',
+      '.st-rail-toggle:hover {',
+      '  color: var(--text-secondary);',
+      '  background: rgba(255, 255, 255, 0.03);',
       '}',
+      '.st-rail-toggle .material-symbols-outlined {',
+      '  font-size: 15px;',
+      '  opacity: 0.75;',
+      '}',
+
+      /* Right Content Area & Generous Section Card */
       '.st-content {',
       '  display: flex;',
       '  flex-direction: column;',
-      '  gap: 18px;',
+      '  gap: 24px;',
       '  min-width: 0;',
       '}',
       '.st-section {',
-      '  scroll-margin-top: 18px;',
+      '  scroll-margin-top: 20px;',
       '  background: var(--bg-card);',
       '  border: 1px solid var(--border-default);',
-      '  border-radius: var(--radius-lg);',
-      '  padding: var(--card-pad, 20px);',
+      '  border-radius: 12px;',
+      '  padding: 28px 32px;',
       '  display: flex;',
       '  flex-direction: column;',
-      '  gap: 18px;',
       '  transition: border-color 180ms ease, box-shadow 220ms ease;',
       '}',
       '.st-section.is-hidden {',
       '  display: none;',
       '}',
       '.st-section.is-flashing {',
-      '  border-color: var(--accent);',
-      '  box-shadow: 0 0 0 2px var(--accent-soft);',
+      '  border-color: var(--border-accent);',
+      '  box-shadow: 0 0 0 1px var(--accent-soft);',
       '}',
       '.st-sec-head {',
-      '  display: flex;',
-      '  align-items: flex-start;',
-      '  justify-content: space-between;',
-      '  gap: 12px;',
-      '  padding-bottom: 13px;',
+      '  padding-bottom: 20px;',
       '  border-bottom: 1px solid var(--border-subtle);',
-      '  flex-wrap: wrap;',
       '}',
       '.st-sec-title {',
       '  margin: 0;',
       '  font-family: var(--font-display);',
-      '  font-size: 14.5px;',
+      '  font-size: 16px;',
       '  font-weight: 600;',
-      '  letter-spacing: -0.01em;',
+      '  letter-spacing: -0.015em;',
       '  color: var(--text-primary);',
+      '  line-height: 1.35;',
       '}',
       '.st-sec-desc {',
-      '  margin: 3px 0 0;',
-      '  font-size: 12px;',
+      '  margin: 5px 0 0;',
+      '  font-size: 13px;',
       '  color: var(--text-secondary);',
+      '  line-height: 1.5;',
       '}',
-      '.st-field-label {',
-      '  display: block;',
-      '  font-size: 12.5px;',
-      '  font-weight: 500;',
-      '  color: var(--text-primary);',
-      '  margin-bottom: 4px;',
-      '}',
-      '.st-field-desc {',
-      '  font-size: 11.5px;',
-      '  color: var(--text-muted);',
-      '  line-height: 1.45;',
-      '}',
-      '.st-inline-row {',
+
+      /* Spacious Horizontal Divider Rows */
+      '.st-row {',
       '  display: flex;',
       '  align-items: center;',
       '  justify-content: space-between;',
+      '  gap: 24px;',
+      '  padding: 22px 0;',
+      '  border-bottom: 1px solid var(--border-subtle);',
+      '}',
+      '.st-row:last-child {',
+      '  border-bottom: none;',
+      '  padding-bottom: 0;',
+      '}',
+      '.st-row.is-stack {',
+      '  flex-direction: column;',
+      '  align-items: stretch;',
       '  gap: 16px;',
+      '}',
+      '.st-row-top {',
+      '  display: flex;',
+      '  align-items: center;',
+      '  justify-content: space-between;',
+      '  gap: 20px;',
       '  flex-wrap: wrap;',
       '}',
-      '.st-inline-info {',
-      '  min-width: 180px;',
+      '.st-row-info {',
       '  flex: 1;',
+      '  min-width: 200px;',
       '}',
-      '.st-divider {',
-      '  height: 1px;',
-      '  background: var(--border-subtle);',
-      '  margin: 2px 0;',
+      '.st-row-control {',
+      '  flex-shrink: 0;',
+      '  display: flex;',
+      '  align-items: center;',
+      '  justify-content: flex-end;',
+      '  gap: 10px;',
+      '  flex-wrap: wrap;',
       '}',
-      '.st-grid-2 {',
-      '  display: grid;',
-      '  grid-template-columns: repeat(2, minmax(0, 1fr));',
-      '  gap: 14px;',
+      '.st-field-label {',
+      '  display: block;',
+      '  font-size: 13.5px;',
+      '  font-weight: 500;',
+      '  color: var(--text-primary);',
+      '  line-height: 1.4;',
+      '  margin: 0 0 4px;',
       '}',
+      '.st-field-desc {',
+      '  font-size: 12.5px;',
+      '  color: var(--text-muted);',
+      '  line-height: 1.5;',
+      '}',
+
+      /* Uniform 40px Controls inside Settings */
+      '.st-page .wb-input,',
+      '.st-page .wb-select {',
+      '  height: 40px;',
+      '  padding: 0 14px;',
+      '  border-radius: 8px;',
+      '  font-size: 13px;',
+      '}',
+      '.st-page .wb-select {',
+      '  padding-right: 34px;',
+      '  background-position: right 12px center;',
+      '}',
+      '.st-page .wb-textarea {',
+      '  padding: 12px 14px;',
+      '  border-radius: 8px;',
+      '  font-size: 12.5px;',
+      '  line-height: 1.6;',
+      '}',
+      '.st-control-w {',
+      '  width: 268px;',
+      '  max-width: 100%;',
+      '}',
+      '.st-control-w-lg {',
+      '  width: 316px;',
+      '  max-width: 100%;',
+      '}',
+      '.st-control-w-sm {',
+      '  width: 176px;',
+      '  max-width: 100%;',
+      '}',
+
+      /* Minimalist Dark Theme Variant Cards (Stitch v2) */
       '.st-theme-grid {',
       '  display: grid;',
       '  grid-template-columns: repeat(3, minmax(0, 1fr));',
-      '  gap: 12px;',
-      '  margin-top: 8px;',
+      '  gap: 14px;',
       '}',
       '.st-theme-card {',
       '  display: flex;',
       '  flex-direction: column;',
-      '  gap: 10px;',
-      '  padding: 10px;',
-      '  border-radius: var(--radius-md);',
-      '  background: var(--bg-inset);',
+      '  justify-content: space-between;',
+      '  gap: 18px;',
+      '  min-height: 106px;',
+      '  padding: 16px 18px;',
+      '  border-radius: 10px;',
       '  border: 1px solid var(--border-default);',
       '  text-align: left;',
       '  cursor: pointer;',
-      '  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;',
+      '  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;',
       '}',
       '.st-theme-card:hover {',
-      '  border-color: var(--text-muted);',
+      '  border-color: var(--border-strong);',
       '}',
       '.st-theme-card.is-active {',
       '  border-color: var(--accent);',
-      '  box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px var(--accent-soft);',
+      '  box-shadow: inset 0 0 0 1px var(--accent-soft);',
       '}',
-      '.st-mini-ui {',
-      '  height: 66px;',
-      '  border-radius: 5px;',
-      '  overflow: hidden;',
-      '  border: 1px solid rgba(255, 255, 255, 0.08);',
-      '  display: grid;',
-      '  grid-template-columns: 26% 74%;',
-      '}',
-      '.st-mini-side {',
-      '  padding: 6px 5px;',
-      '  border-right: 1px solid rgba(255, 255, 255, 0.07);',
-      '  display: flex;',
-      '  flex-direction: column;',
-      '  gap: 4px;',
-      '}',
-      '.st-mini-brand {',
-      '  height: 5px;',
-      '  width: 72%;',
-      '  border-radius: 2px;',
-      '  background: var(--accent);',
-      '  opacity: 0.9;',
-      '}',
-      '.st-mini-nav {',
-      '  height: 4px;',
-      '  border-radius: 2px;',
-      '  background: rgba(255, 255, 255, 0.14);',
-      '}',
-      '.st-mini-nav.is-hi {',
-      '  background: var(--accent-soft);',
-      '  border-left: 2px solid var(--accent);',
-      '}',
-      '.st-mini-main {',
-      '  display: flex;',
-      '  flex-direction: column;',
-      '}',
-      '.st-mini-top {',
-      '  height: 14px;',
-      '  padding: 0 6px;',
+      '.st-theme-top {',
       '  display: flex;',
       '  align-items: center;',
       '  justify-content: space-between;',
-      '  border-bottom: 1px solid rgba(255, 255, 255, 0.06);',
+      '  gap: 8px;',
       '}',
-      '.st-mini-dots {',
-      '  display: flex;',
-      '  gap: 3px;',
-      '}',
-      '.st-mini-dots i {',
-      '  width: 4px;',
-      '  height: 4px;',
+      '.st-theme-swatch {',
+      '  width: 16px;',
+      '  height: 16px;',
       '  border-radius: 9999px;',
-      '  display: block;',
-      '}',
-      '.st-mini-body {',
-      '  flex: 1;',
-      '  padding: 6px;',
-      '  display: grid;',
-      '  grid-template-columns: 1fr 1fr;',
-      '  gap: 5px;',
-      '}',
-      '.st-mini-card {',
-      '  border-radius: 3px;',
-      '  border: 1px solid rgba(255, 255, 255, 0.06);',
-      '  padding: 5px;',
-      '  display: flex;',
-      '  flex-direction: column;',
-      '  justify-content: space-between;',
-      '}',
-      '.st-mini-line {',
-      '  height: 3px;',
-      '  border-radius: 2px;',
-      '  background: rgba(255, 255, 255, 0.22);',
-      '  width: 65%;',
-      '}',
-      '.st-mini-pill {',
-      '  height: 5px;',
-      '  border-radius: 9999px;',
-      '  width: 46%;',
-      '  background: var(--accent);',
-      '  opacity: 0.75;',
-      '}',
-      '.st-theme-meta {',
-      '  display: flex;',
-      '  align-items: flex-start;',
-      '  justify-content: space-between;',
-      '  gap: 6px;',
-      '}',
-      '.st-theme-name {',
-      '  font-size: 12.5px;',
-      '  font-weight: 600;',
-      '  color: var(--text-primary);',
-      '}',
-      '.st-theme-hex {',
-      '  font-family: var(--font-mono);',
-      '  font-size: 11px;',
-      '  color: var(--text-muted);',
-      '  margin-top: 2px;',
+      '  border: 1px solid rgba(255, 255, 255, 0.22);',
+      '  flex-shrink: 0;',
       '}',
       '.st-theme-check {',
-      '  font-size: 16px;',
+      '  font-size: 18px;',
       '  color: var(--accent);',
       '  opacity: 0;',
-      '  transition: opacity 140ms ease;',
+      '  transition: opacity 150ms ease;',
       '  flex-shrink: 0;',
       '}',
       '.st-theme-card.is-active .st-theme-check {',
       '  opacity: 1;',
       '}',
+      '.st-theme-name {',
+      '  font-size: 13.5px;',
+      '  font-weight: 500;',
+      '  color: var(--text-primary);',
+      '  line-height: 1.35;',
+      '}',
+      '.st-theme-hex {',
+      '  font-family: var(--font-mono);',
+      '  font-size: 12px;',
+      '  color: var(--text-muted);',
+      '  margin-top: 3px;',
+      '}',
+
+      /* Accent Swatches + Custom Color */
       '.st-accent-bar {',
       '  display: flex;',
       '  align-items: center;',
-      '  gap: 10px;',
+      '  gap: 12px;',
       '  flex-wrap: wrap;',
       '}',
       '.st-accent-dot {',
       '  position: relative;',
-      '  width: 26px;',
-      '  height: 26px;',
+      '  width: 28px;',
+      '  height: 28px;',
       '  border-radius: 9999px;',
-      '  border: 1px solid rgba(255, 255, 255, 0.16);',
+      '  border: 1px solid rgba(255, 255, 255, 0.14);',
       '  cursor: pointer;',
       '  display: inline-flex;',
       '  align-items: center;',
@@ -733,15 +656,13 @@
       '  transition: transform 140ms ease, box-shadow 140ms ease;',
       '}',
       '.st-accent-dot:hover {',
-      '  transform: scale(1.08);',
+      '  transform: scale(1.07);',
       '}',
       '.st-accent-dot.is-active {',
-      '  box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--swatch-hex, var(--accent));',
+      '  box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 3.5px var(--swatch-hex, var(--accent));',
       '}',
       '.st-accent-dot .material-symbols-outlined {',
       '  font-size: 14px;',
-      '  color: #061318;',
-      '  font-weight: 700;',
       '  opacity: 0;',
       '}',
       '.st-accent-dot.is-active .material-symbols-outlined {',
@@ -756,8 +677,9 @@
       '.st-custom-color {',
       '  display: inline-flex;',
       '  align-items: center;',
-      '  gap: 6px;',
-      '  padding: 3px 8px 3px 4px;',
+      '  gap: 7px;',
+      '  height: 36px;',
+      '  padding: 0 10px 0 6px;',
       '  border-radius: 9999px;',
       '  background: var(--bg-inset);',
       '  border: 1px solid var(--border-default);',
@@ -768,8 +690,8 @@
       '}',
       '.st-color-picker-wrap {',
       '  position: relative;',
-      '  width: 20px;',
-      '  height: 20px;',
+      '  width: 22px;',
+      '  height: 22px;',
       '  border-radius: 9999px;',
       '  overflow: hidden;',
       '  border: 1px solid rgba(255, 255, 255, 0.2);',
@@ -778,8 +700,8 @@
       '.st-color-picker {',
       '  position: absolute;',
       '  inset: -4px;',
-      '  width: 28px;',
-      '  height: 28px;',
+      '  width: 30px;',
+      '  height: 30px;',
       '  padding: 0;',
       '  border: none;',
       '  background: transparent;',
@@ -791,29 +713,33 @@
       '  background: transparent;',
       '  color: var(--text-primary);',
       '  font-family: var(--font-mono);',
-      '  font-size: 11.5px;',
+      '  font-size: 12px;',
       '  text-transform: uppercase;',
       '  outline: none;',
       '}',
+
+      /* Segmented Control (40px height) */
       '.st-segmented {',
       '  display: inline-flex;',
       '  align-items: center;',
+      '  min-height: 40px;',
       '  padding: 3px;',
-      '  gap: 2px;',
-      '  border-radius: var(--radius-md);',
+      '  gap: 3px;',
+      '  border-radius: 8px;',
       '  background: var(--bg-inset);',
       '  border: 1px solid var(--border-default);',
       '  flex-wrap: wrap;',
       '}',
       '.st-seg-btn {',
+      '  height: 32px;',
+      '  padding: 0 13px;',
+      '  border-radius: 6px;',
       '  border: 1px solid transparent;',
       '  background: transparent;',
       '  color: var(--text-secondary);',
       '  font-family: var(--font-body);',
-      '  font-size: 12px;',
+      '  font-size: 12.5px;',
       '  font-weight: 500;',
-      '  padding: 5px 11px;',
-      '  border-radius: var(--radius-sm);',
       '  cursor: pointer;',
       '  white-space: nowrap;',
       '  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;',
@@ -826,12 +752,13 @@
       '  color: var(--accent);',
       '  border-color: var(--border-accent);',
       '}',
+
+      /* Monospace Live Preview */
       '.st-mono-preview {',
-      '  margin-top: 10px;',
-      '  padding: 11px 14px;',
-      '  border-radius: var(--radius-md);',
+      '  padding: 12px 16px;',
+      '  border-radius: 8px;',
       '  background: var(--bg-inset);',
-      '  border: 1px solid var(--border-default);',
+      '  border: 1px solid var(--border-subtle);',
       '  display: flex;',
       '  flex-direction: column;',
       '  gap: 6px;',
@@ -840,12 +767,12 @@
       '  display: flex;',
       '  align-items: center;',
       '  justify-content: space-between;',
-      '  font-size: 10.5px;',
+      '  font-size: 11px;',
       '  color: var(--text-muted);',
       '  font-family: var(--font-mono);',
       '}',
       '.st-mono-preview-line {',
-      '  font-size: 12px;',
+      '  font-size: 12.5px;',
       '  line-height: 1.55;',
       '  font-variant-numeric: tabular-nums;',
       '  overflow-x: auto;',
@@ -857,53 +784,26 @@
       '.st-tok-vio { color: var(--violet); }',
       '.st-tok-amb { color: var(--amber); }',
       '.st-tok-mut { color: var(--text-muted); }',
-      '.st-toggle-list {',
-      '  display: grid;',
-      '  grid-template-columns: repeat(2, minmax(0, 1fr));',
-      '  gap: 10px;',
-      '}',
-      '.st-toggle-list.is-3col {',
-      '  grid-template-columns: repeat(3, minmax(0, 1fr));',
-      '}',
-      '.st-toggle-row {',
-      '  display: flex;',
-      '  align-items: center;',
-      '  justify-content: space-between;',
-      '  gap: 12px;',
-      '  padding: 11px 13px;',
-      '  border-radius: var(--radius-md);',
-      '  background: var(--bg-inset);',
-      '  border: 1px solid var(--border-subtle);',
-      '}',
-      '.st-toggle-row-title {',
-      '  font-size: 12.5px;',
-      '  font-weight: 500;',
-      '  color: var(--text-primary);',
-      '}',
-      '.st-toggle-row-desc {',
-      '  font-size: 11px;',
-      '  color: var(--text-muted);',
-      '  margin-top: 2px;',
-      '  line-height: 1.4;',
-      '}',
+
+      /* Toggle Switch */
       '.st-switch {',
       '  position: relative;',
-      '  width: 36px;',
-      '  height: 20px;',
+      '  width: 42px;',
+      '  height: 24px;',
       '  flex-shrink: 0;',
       '  border-radius: 9999px;',
-      '  border: 1px solid var(--border-default);',
-      '  background: var(--bg-elevated);',
+      '  border: 1px solid var(--border-strong);',
+      '  background: var(--bg-inset);',
       '  cursor: pointer;',
       '  padding: 0;',
       '  transition: background 150ms ease, border-color 150ms ease;',
       '}',
       '.st-switch-knob {',
       '  position: absolute;',
-      '  top: 2px;',
-      '  left: 2px;',
-      '  width: 14px;',
-      '  height: 14px;',
+      '  top: 3px;',
+      '  left: 3px;',
+      '  width: 16px;',
+      '  height: 16px;',
       '  border-radius: 9999px;',
       '  background: var(--text-secondary);',
       '  transition: transform 150ms ease, background 150ms ease;',
@@ -913,38 +813,38 @@
       '  border-color: var(--border-accent);',
       '}',
       '.st-switch.is-on .st-switch-knob {',
-      '  transform: translateX(16px);',
+      '  transform: translateX(18px);',
       '  background: var(--accent);',
       '}',
+
+      /* Calm Inline Callout */
       '.st-callout {',
       '  display: flex;',
-      '  align-items: flex-start;',
+      '  align-items: center;',
       '  justify-content: space-between;',
-      '  gap: 14px;',
-      '  padding: 13px 15px;',
-      '  border-radius: var(--radius-md);',
+      '  gap: 16px;',
+      '  padding: 16px 18px;',
+      '  border-radius: 10px;',
       '  background: var(--bg-inset);',
-      '  border: 1px solid var(--border-default);',
+      '  border: 1px solid var(--border-subtle);',
       '  flex-wrap: wrap;',
       '}',
       '.st-callout.is-live {',
       '  border-color: var(--border-accent);',
-      '  background: linear-gradient(135deg, var(--accent-soft), var(--bg-inset) 65%);',
       '}',
       '.st-callout.is-ext {',
-      '  border-color: rgba(167, 139, 250, 0.32);',
-      '  background: linear-gradient(135deg, var(--violet-soft), var(--bg-inset) 65%);',
+      '  border-color: rgba(167, 139, 250, 0.24);',
       '}',
       '.st-callout-main {',
       '  display: flex;',
       '  align-items: flex-start;',
-      '  gap: 10px;',
+      '  gap: 12px;',
       '  flex: 1;',
       '  min-width: 240px;',
       '}',
       '.st-callout-icon {',
       '  font-size: 18px;',
-      '  margin-top: 1px;',
+      '  margin-top: 2px;',
       '  flex-shrink: 0;',
       '  color: var(--accent);',
       '}',
@@ -952,13 +852,13 @@
       '  color: var(--violet);',
       '}',
       '.st-callout-title {',
-      '  font-size: 12.5px;',
-      '  font-weight: 600;',
+      '  font-size: 13px;',
+      '  font-weight: 500;',
       '  color: var(--text-primary);',
       '  margin-bottom: 3px;',
       '}',
       '.st-callout-body {',
-      '  font-size: 11.5px;',
+      '  font-size: 12px;',
       '  color: var(--text-secondary);',
       '  line-height: 1.55;',
       '}',
@@ -967,8 +867,9 @@
       '  align-items: center;',
       '  gap: 8px;',
       '  flex-wrap: wrap;',
-      '  align-self: center;',
       '}',
+
+      /* Input With Unit */
       '.st-input-group {',
       '  position: relative;',
       '  display: flex;',
@@ -980,57 +881,43 @@
       '}',
       '.st-input-unit {',
       '  position: absolute;',
-      '  right: 11px;',
+      '  right: 13px;',
       '  font-family: var(--font-mono);',
-      '  font-size: 11px;',
+      '  font-size: 11.5px;',
       '  color: var(--text-muted);',
       '  pointer-events: none;',
       '}',
-      '.st-field-head {',
-      '  display: flex;',
-      '  align-items: center;',
-      '  justify-content: space-between;',
-      '  gap: 8px;',
-      '  margin-bottom: 6px;',
-      '}',
+
+      /* Quiet Link & Helper Meta */
       '.st-link-btn {',
       '  border: none;',
       '  background: transparent;',
       '  color: var(--accent);',
-      '  font-size: 11.5px;',
+      '  font-size: 12px;',
       '  cursor: pointer;',
-      '  padding: 2px 4px;',
-      '  border-radius: var(--radius-sm);',
+      '  padding: 4px 8px;',
+      '  border-radius: 6px;',
+      '  transition: background 140ms ease;',
       '}',
       '.st-link-btn:hover {',
       '  background: var(--accent-soft);',
       '}',
-      '.st-backup-box {',
-      '  padding: 14px 16px;',
-      '  border-radius: var(--radius-md);',
-      '  background: var(--bg-inset);',
-      '  border: 1px solid var(--border-subtle);',
-      '  display: flex;',
-      '  flex-direction: column;',
-      '  gap: 13px;',
-      '}',
-      '.st-storage-meta {',
-      '  display: flex;',
-      '  align-items: center;',
-      '  justify-content: space-between;',
-      '  gap: 10px;',
+      '.st-meta-mono {',
+      '  font-family: var(--font-mono);',
       '  font-size: 12px;',
-      '  color: var(--text-secondary);',
-      '  flex-wrap: wrap;',
+      '  color: var(--text-muted);',
       '}',
+
+      /* Security Checkbox & Action Controls */
       '.st-checkbox-row {',
       '  display: inline-flex;',
       '  align-items: center;',
-      '  gap: 8px;',
-      '  font-size: 12.5px;',
+      '  gap: 9px;',
+      '  font-size: 13px;',
       '  color: var(--text-primary);',
       '  cursor: pointer;',
       '  user-select: none;',
+      '  flex-wrap: wrap;',
       '}',
       '.st-checkbox-row input[type="checkbox"] {',
       '  width: 15px;',
@@ -1038,49 +925,48 @@
       '  accent-color: var(--accent);',
       '  cursor: pointer;',
       '}',
-      '.st-actions-row {',
+      '.st-actions-inline {',
       '  display: flex;',
       '  align-items: center;',
       '  gap: 10px;',
       '  flex-wrap: wrap;',
-      '  padding-top: 4px;',
-      '  border-top: 1px solid var(--border-subtle);',
-      '}',
-      '.st-spacer {',
-      '  flex: 1;',
       '}',
       '.st-btn-danger-ghost {',
+      '  height: var(--control-h, 38px);',
       '  display: inline-flex;',
       '  align-items: center;',
       '  gap: 6px;',
-      '  padding: 7px 12px;',
-      '  border-radius: var(--radius-sm);',
-      '  border: 1px solid rgba(244, 63, 94, 0.38);',
+      '  padding: 0 14px;',
+      '  border-radius: var(--radius-sm, 6px);',
+      '  border: 1px solid rgba(244, 63, 94, 0.34);',
       '  background: transparent;',
       '  color: var(--rose);',
       '  font-size: 12.5px;',
       '  font-weight: 500;',
       '  cursor: pointer;',
+      '  white-space: nowrap;',
       '  transition: background 140ms ease, border-color 140ms ease;',
       '}',
       '.st-btn-danger-ghost:hover {',
       '  background: var(--rose-soft);',
       '  border-color: var(--rose);',
       '}',
+
+      /* Page Registry Table */
       '.st-table-wrap {',
       '  border: 1px solid var(--border-default);',
-      '  border-radius: var(--radius-md);',
+      '  border-radius: 10px;',
       '  overflow-x: auto;',
       '  background: var(--bg-inset);',
       '}',
       '.st-reg-table {',
       '  width: 100%;',
       '  border-collapse: collapse;',
-      '  font-size: 12px;',
+      '  font-size: 12.5px;',
       '}',
       '.st-reg-table th {',
       '  text-align: left;',
-      '  padding: 9px 12px;',
+      '  padding: 11px 14px;',
       '  font-size: 11px;',
       '  font-weight: 600;',
       '  text-transform: uppercase;',
@@ -1091,7 +977,7 @@
       '  white-space: nowrap;',
       '}',
       '.st-reg-table td {',
-      '  padding: 10px 12px;',
+      '  padding: 12px 14px;',
       '  border-bottom: 1px solid var(--border-subtle);',
       '  vertical-align: middle;',
       '  color: var(--text-primary);',
@@ -1100,25 +986,26 @@
       '  border-bottom: none;',
       '}',
       '.st-reg-table tbody tr:hover {',
-      '  background: var(--bg-elevated);',
+      '  background: rgba(255, 255, 255, 0.02);',
       '}',
       '.st-page-cell {',
       '  display: flex;',
       '  align-items: center;',
-      '  gap: 8px;',
+      '  gap: 10px;',
       '}',
       '.st-page-cell-icon {',
       '  font-size: 16px;',
       '  color: var(--text-secondary);',
       '}',
       '.st-page-cell-sub {',
-      '  font-size: 11px;',
+      '  font-size: 11.5px;',
       '  color: var(--text-muted);',
+      '  margin-top: 1px;',
       '}',
       '.st-kbd {',
       '  display: inline-flex;',
       '  align-items: center;',
-      '  padding: 2px 6px;',
+      '  padding: 2px 7px;',
       '  border-radius: 4px;',
       '  background: var(--bg-elevated);',
       '  border: 1px solid var(--border-default);',
@@ -1126,8 +1013,10 @@
       '  font-size: 11px;',
       '  color: var(--text-secondary);',
       '}',
+
+      /* Extension Template Code Panel */
       '.st-code-panel {',
-      '  border-radius: var(--radius-md);',
+      '  border-radius: 10px;',
       '  background: var(--bg-inset);',
       '  border: 1px solid var(--border-default);',
       '  overflow: hidden;',
@@ -1137,7 +1026,7 @@
       '  align-items: center;',
       '  justify-content: space-between;',
       '  gap: 10px;',
-      '  padding: 8px 12px;',
+      '  padding: 10px 14px;',
       '  background: var(--bg-chrome);',
       '  border-bottom: 1px solid var(--border-subtle);',
       '  font-family: var(--font-mono);',
@@ -1146,26 +1035,28 @@
       '}',
       '.st-code-pre {',
       '  margin: 0;',
-      '  padding: 13px 15px;',
+      '  padding: 14px 16px;',
       '  overflow-x: auto;',
       '  font-family: var(--font-mono);',
       '  font-size: 12px;',
-      '  line-height: 1.6;',
+      '  line-height: 1.65;',
       '  color: var(--text-primary);',
       '  tab-size: 2;',
       '}',
+
+      /* Import Config Modal */
       '.st-modal-stack {',
       '  display: flex;',
       '  flex-direction: column;',
-      '  gap: 14px;',
+      '  gap: 16px;',
       '}',
       '.st-drop-bar {',
       '  display: flex;',
       '  align-items: center;',
       '  justify-content: space-between;',
       '  gap: 12px;',
-      '  padding: 12px 14px;',
-      '  border-radius: var(--radius-md);',
+      '  padding: 14px 16px;',
+      '  border-radius: 10px;',
       '  background: var(--bg-inset);',
       '  border: 1px dashed var(--border-default);',
       '  flex-wrap: wrap;',
@@ -1176,8 +1067,8 @@
       '}',
       '.st-import-status {',
       '  font-size: 12px;',
-      '  padding: 8px 11px;',
-      '  border-radius: var(--radius-sm);',
+      '  padding: 10px 12px;',
+      '  border-radius: 8px;',
       '  background: var(--bg-inset);',
       '  border: 1px solid var(--border-subtle);',
       '  color: var(--text-secondary);',
@@ -1199,20 +1090,22 @@
       '  gap: 10px;',
       '  padding-top: 6px;',
       '}',
+
+      /* Hot-mounted Audit Preview Extension */
       '.st-audit-kpis {',
       '  display: grid;',
       '  grid-template-columns: repeat(4, minmax(0, 1fr));',
-      '  gap: 12px;',
-      '  margin-bottom: 16px;',
+      '  gap: 14px;',
+      '  margin-bottom: 20px;',
       '}',
       '.st-audit-kpi {',
-      '  padding: 14px 16px;',
-      '  border-radius: var(--radius-lg);',
+      '  padding: 16px 18px;',
+      '  border-radius: 12px;',
       '  background: var(--bg-card);',
       '  border: 1px solid var(--border-default);',
       '}',
       '.st-audit-kpi-label {',
-      '  font-size: 11.5px;',
+      '  font-size: 12px;',
       '  color: var(--text-muted);',
       '}',
       '.st-audit-kpi-val {',
@@ -1220,15 +1113,19 @@
       '  font-size: 20px;',
       '  font-weight: 600;',
       '  color: var(--text-primary);',
-      '  margin-top: 4px;',
+      '  margin-top: 6px;',
       '  font-variant-numeric: tabular-nums;',
       '}',
-      '@media (max-width: 920px) {',
+
+      /* Responsive Adjustments */
+      '@media (max-width: 960px) {',
       '  .st-layout {',
       '    grid-template-columns: minmax(0, 1fr);',
+      '    gap: 20px;',
       '  }',
       '  .st-nav-rail {',
       '    position: static;',
+      '    gap: 10px;',
       '  }',
       '  .st-nav-list {',
       '    flex-direction: row;',
@@ -1239,13 +1136,34 @@
       '    width: auto;',
       '    flex-shrink: 0;',
       '  }',
-      '  .st-summary-box {',
-      '    display: none;',
+      '  .st-rail-footer {',
+      '    margin-top: 4px;',
+      '    padding-top: 10px;',
       '  }',
+      '  .st-rail-toggle {',
+      '    width: auto;',
+      '  }',
+      '  .st-section {',
+      '    padding: 22px 20px;',
+      '  }',
+      '  .st-row {',
+      '    flex-direction: column;',
+      '    align-items: stretch;',
+      '    gap: 14px;',
+      '  }',
+      '  .st-row-control {',
+      '    justify-content: flex-start;',
+      '  }',
+      '  .st-control-w,',
+      '  .st-control-w-lg {',
+      '    width: 100%;',
+      '  }',
+      '  .st-audit-kpis {',
+      '    grid-template-columns: repeat(2, minmax(0, 1fr));',
+      '  }',
+      '}',
+      '@media (max-width: 680px) {',
       '  .st-theme-grid,',
-      '  .st-toggle-list,',
-      '  .st-toggle-list.is-3col,',
-      '  .st-grid-2,',
       '  .st-audit-kpis {',
       '    grid-template-columns: minmax(0, 1fr);',
       '  }',
@@ -1289,42 +1207,15 @@
   function renderThemeSwatchesHtml(currentTheme, ctx) {
     return THEME_VARIANTS.map(function (t) {
       var active = t.id === currentTheme;
-      var p = t.preview;
       return (
-        '<button type="button" class="st-theme-card' + (active ? ' is-active' : '') + '" data-theme-variant="' + t.id + '" aria-pressed="' + String(active) + '">' +
-          '<div class="st-mini-ui" style="background:' + p.canvas + ';">' +
-            '<div class="st-mini-side" style="background:' + p.chrome + ';">' +
-              '<span class="st-mini-brand"></span>' +
-              '<span class="st-mini-nav is-hi"></span>' +
-              '<span class="st-mini-nav" style="width:82%"></span>' +
-              '<span class="st-mini-nav" style="width:64%"></span>' +
-            '</div>' +
-            '<div class="st-mini-main">' +
-              '<div class="st-mini-top" style="background:' + p.chrome + ';">' +
-                '<span class="st-mini-line" style="width:36%;opacity:0.65;"></span>' +
-                '<span class="st-mini-dots">' +
-                  '<i style="background:#10B981;"></i>' +
-                  '<i style="background:var(--accent);"></i>' +
-                '</span>' +
-              '</div>' +
-              '<div class="st-mini-body">' +
-                '<div class="st-mini-card" style="background:' + p.card + ';">' +
-                  '<span class="st-mini-line"></span>' +
-                  '<span class="st-mini-pill"></span>' +
-                '</div>' +
-                '<div class="st-mini-card" style="background:' + p.elevated + ';">' +
-                  '<span class="st-mini-line" style="width:52%;"></span>' +
-                  '<span class="st-mini-line" style="width:78%;opacity:0.45;"></span>' +
-                '</div>' +
-              '</div>' +
-            '</div>' +
+        '<button type="button" class="st-theme-card' + (active ? ' is-active' : '') + '" data-theme-variant="' + t.id + '" aria-pressed="' + String(active) + '" style="background:' + t.surface + ';">' +
+          '<div class="st-theme-top">' +
+            '<span class="st-theme-swatch" style="background:' + t.dot + ';"></span>' +
+            '<span class="material-symbols-outlined st-theme-check">check_circle</span>' +
           '</div>' +
-          '<div class="st-theme-meta">' +
-            '<div>' +
-              '<div class="st-theme-name">' + safeEscape(ctx, t.name) + '</div>' +
-              '<div class="st-theme-hex">' + safeEscape(ctx, t.hex) + '</div>' +
-            '</div>' +
-            '<span class="material-symbols-outlined st-theme-check" style="font-variation-settings:\'FILL\' 1;">check_circle</span>' +
+          '<div>' +
+            '<div class="st-theme-name">' + safeEscape(ctx, t.name) + '</div>' +
+            '<div class="st-theme-hex">' + safeEscape(ctx, t.hex) + '</div>' +
           '</div>' +
         '</button>'
       );
@@ -1363,11 +1254,11 @@
 
   function renderSegmentedHtml(attrName, options, activeVal, ctx) {
     return (
-      '<div class="st-segmented wb-segmented" role="group">' +
+      '<div class="st-segmented" role="group">' +
       options.map(function (opt) {
         var active = String(opt.value) === String(activeVal);
         return (
-          '<button type="button" class="st-seg-btn wb-segmented-item' + (active ? ' is-active active' : '') + '"' +
+          '<button type="button" class="st-seg-btn' + (active ? ' is-active' : '') + '"' +
             ' data-seg-key="' + safeEscape(ctx, attrName) + '"' +
             ' data-seg-val="' + safeEscape(ctx, opt.value) + '"' +
             ' aria-pressed="' + String(active) + '">' +
@@ -1382,19 +1273,21 @@
   function renderToggleRowHtml(key, title, desc, checked, ctx) {
     var on = Boolean(checked);
     return (
-      '<div class="st-toggle-row">' +
-        '<div>' +
-          '<div class="st-toggle-row-title">' + safeEscape(ctx, title) + '</div>' +
-          '<div class="st-toggle-row-desc">' + safeEscape(ctx, desc) + '</div>' +
+      '<div class="st-row">' +
+        '<div class="st-row-info">' +
+          '<div class="st-field-label">' + safeEscape(ctx, title) + '</div>' +
+          '<div class="st-field-desc">' + safeEscape(ctx, desc) + '</div>' +
         '</div>' +
-        '<button type="button" role="switch" aria-checked="' + String(on) + '" class="st-switch' + (on ? ' is-on' : '') + '" data-toggle-key="' + safeEscape(ctx, key) + '" aria-label="' + safeEscape(ctx, title) + '">' +
-          '<span class="st-switch-knob"></span>' +
-        '</button>' +
+        '<div class="st-row-control">' +
+          '<button type="button" role="switch" aria-checked="' + String(on) + '" class="st-switch' + (on ? ' is-on' : '') + '" data-toggle-key="' + safeEscape(ctx, key) + '" aria-label="' + safeEscape(ctx, title) + '">' +
+            '<span class="st-switch-knob"></span>' +
+          '</button>' +
+        '</div>' +
       '</div>'
     );
   }
 
-  function renderAdapterCalloutHtml(state, settings, ctx) {
+  function renderAdapterCalloutHtml(state, settings) {
     var servers = Array.isArray(state.servers) ? state.servers : [];
     var readyCount = servers.filter(function (s) { return s.agentState === 'ready'; }).length;
     var isLive = settings.connectionMode === 'live';
@@ -1407,14 +1300,14 @@
             '<div>' +
               '<div class="st-callout-title">Live Remote Agent 直连模式已启用（' + readyCount + '/' + servers.length + ' 台节点就绪）</div>' +
               '<div class="st-callout-body">' +
-                '在此模式下，本静态 HTML 工作台将直接通过浏览器 <code class="wb-mono">fetch</code> / SSE 经由 <code class="wb-mono">HTTP/HTTPS + Bearer Token + CORS</code> 调用每台服务器的 <code class="wb-mono">mcp-relay-agent</code> 管理接口（<code class="wb-mono">/api/health</code>、<code class="wb-mono">/api/mcps/deploy</code>、<code class="wb-mono">/mcp/:slug</code>），无需额外中转后端。' +
+                '直接通过 <code class="wb-mono">HTTP/HTTPS + Bearer Token + CORS</code> 调用每台节点的 <code class="wb-mono">mcp-relay-agent</code> 管理接口（<code class="wb-mono">/api/health</code>、<code class="wb-mono">/api/mcps/deploy</code>、<code class="wb-mono">/mcp/:slug</code>），无需额外中转后端。' +
               '</div>' +
             '</div>' +
           '</div>' +
           '<div class="st-callout-actions">' +
             '<button type="button" class="wb-btn wb-btn-primary wb-btn-sm" data-action="goto-add-local-agent">' +
               '<span class="material-symbols-outlined" style="font-size:15px;">dns</span>' +
-              '<span>前往服务器页添加本地测试 Agent</span>' +
+              '<span>添加本地测试 Agent</span>' +
             '</button>' +
           '</div>' +
         '</div>'
@@ -1428,14 +1321,14 @@
           '<div>' +
             '<div class="st-callout-title">当前运行于 Mock 模拟演示模式（零网络副作用）</div>' +
             '<div class="st-callout-body">' +
-              '所有部署流水线、日志流与工具调用均由内置仿真适配器即时响应。切换到 <code class="wb-mono">Live Remote Agent 直连</code> 后，本静态 HTML 将通过 <code class="wb-mono">HTTP/HTTPS + Bearer Token + CORS</code> 直连真实远端或本机 <code class="wb-mono">mcp-relay-agent</code> 守护进程。' +
+              '所有部署流水线、日志流与工具调用均由内置仿真适配器即时响应。切换至 <code class="wb-mono">Live Remote Agent</code> 后将直连真实远端或本机 <code class="wb-mono">mcp-relay-agent</code>。' +
             '</div>' +
           '</div>' +
         '</div>' +
         '<div class="st-callout-actions">' +
           '<button type="button" class="wb-btn wb-btn-ghost wb-btn-sm" data-action="goto-add-local-agent">' +
             '<span class="material-symbols-outlined" style="font-size:15px;">add_circle</span>' +
-            '<span>前往服务器页添加本地测试 Agent</span>' +
+            '<span>添加本地测试 Agent</span>' +
           '</button>' +
         '</div>' +
       '</div>'
@@ -1452,7 +1345,7 @@
 
   function renderPageRegistryRowsHtml(pages, ctx) {
     if (!pages.length) {
-      return '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:18px;">暂无已注册子页面</td></tr>';
+      return '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px;">暂无已注册子页面</td></tr>';
     }
     return pages.map(function (p) {
       var gm = GROUP_META[p.group] || { label: p.group || 'custom', tone: 'neutral' };
@@ -1467,7 +1360,7 @@
         ? '<kbd class="st-kbd">Alt+' + safeEscape(ctx, p.shortcut) + '</kbd>'
         : '<span style="color:var(--text-muted);">—</span>';
       var actionBtn = isCurrent
-        ? '<span style="font-size:11.5px;color:var(--text-muted);">当前页</span>'
+        ? '<span style="font-size:12px;color:var(--text-muted);">当前页</span>'
         : '<button type="button" class="wb-btn wb-btn-ghost wb-btn-sm" data-nav-page="' + safeEscape(ctx, p.id) + '">打开</button>';
 
       return (
@@ -1500,7 +1393,7 @@
             '<span class="material-symbols-outlined st-callout-icon">extension</span>' +
             '<div>' +
               '<div class="st-callout-title">示例扩展页「审计活动流」已热挂载至 Extensions 分组</div>' +
-              '<div class="st-callout-body">现在可以直接从左侧导航栏 <code class="wb-mono">Extensions</code> 或按下 <code class="wb-mono">Ctrl+K</code> / <code class="wb-mono">Alt+4</code> 切换到 <code class="wb-mono">audit-preview</code> 子页面，体验零编译动态扩展架构。</div>' +
+              '<div class="st-callout-body">现在可直接从左侧导航栏 <code class="wb-mono">Extensions</code> 或按下 <code class="wb-mono">Ctrl+K</code> / <code class="wb-mono">Alt+4</code> 访问 <code class="wb-mono">audit-preview</code> 子页面。</div>' +
             '</div>' +
           '</div>' +
           '<div class="st-callout-actions">' +
@@ -1508,7 +1401,7 @@
               '<span class="material-symbols-outlined" style="font-size:15px;">open_in_new</span>' +
               '<span>打开审计活动流</span>' +
             '</button>' +
-            '<button type="button" class="st-btn-danger-ghost" data-action="toggle-demo-ext" style="padding:5px 10px;font-size:12px;">' +
+            '<button type="button" class="st-btn-danger-ghost" data-action="toggle-demo-ext" style="height:var(--control-h-sm,30px);padding:0 11px;font-size:12px;">' +
               '<span class="material-symbols-outlined" style="font-size:15px;">delete_sweep</span>' +
               '<span>卸载示例扩展页</span>' +
             '</button>' +
@@ -1523,7 +1416,7 @@
           '<span class="material-symbols-outlined st-callout-icon">extension</span>' +
           '<div>' +
             '<div class="st-callout-title">动态扩展能力实时演示（Live Plugin Mount）</div>' +
-            '<div class="st-callout-body">一键调用 <code class="wb-mono">window.MCPRelay.registerPage()</code> 将完整的「审计活动流」子页面热挂载进左侧边栏与命令面板，无需刷新或重新构建。</div>' +
+            '<div class="st-callout-body">一键调用 <code class="wb-mono">window.MCPRelay.registerPage()</code> 将完整的「审计活动流」子页面热挂载进左侧边栏与命令面板，无需刷新或构建。</div>' +
           '</div>' +
         '</div>' +
         '<div class="st-callout-actions">' +
@@ -1680,12 +1573,11 @@
             '<div class="st-page">' +
               '<div class="st-header">' +
                 '<div>' +
-                  '<h1 class="st-header-title">审计活动流 · 热挂载示例扩展页</h1>' +
-                  '<p class="st-header-sub">此页面在运行时通过 <code class="wb-mono">window.MCPRelay.registerPage({ id: \'audit-preview\', group: \'extensions\' })</code> 动态注册，共享全站 Store、主题变量与控制台日志。</p>' +
+                  '<h1 class="st-header-title">审计活动流</h1>' +
+                  '<p class="st-header-sub">运行时通过 <code class="wb-mono">window.MCPRelay.registerPage({ id: \'audit-preview\', group: \'extensions\' })</code> 动态注册的示例扩展子页面。</p>' +
                 '</div>' +
-                '<div class="st-header-meta">' +
-                  '<span class="wb-badge wb-badge-violet">Hot-Mounted Plugin</span>' +
-                  '<button type="button" class="st-btn-danger-ghost" data-audit-action="unmount" style="padding:5px 10px;font-size:12px;">' +
+                '<div class="st-actions-inline">' +
+                  '<button type="button" class="st-btn-danger-ghost" data-audit-action="unmount" style="height:var(--control-h-sm,30px);padding:0 12px;font-size:12px;">' +
                     '<span class="material-symbols-outlined" style="font-size:15px;">delete_sweep</span>' +
                     '<span>卸载并返回设置</span>' +
                   '</button>' +
@@ -1701,41 +1593,45 @@
 
               '<section class="st-section">' +
                 '<div class="st-sec-head">' +
-                  '<div>' +
-                    '<h2 class="st-sec-title">实时工作台事件时间线</h2>' +
-                    '<p class="st-sec-desc">按分类或关键词过滤控制台日志、部署传输与节点诊断事件</p>' +
-                  '</div>' +
-                  '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
-                    '<div class="st-segmented">' +
-                      ['all', 'logs', 'transfers', 'diagnostics'].map(function (c) {
-                        var lbl = c === 'all' ? '全部' : (c === 'logs' ? '日志' : (c === 'transfers' ? '部署传输' : '连接诊断'));
-                        return '<button type="button" class="st-seg-btn' + (activeCat === c ? ' is-active' : '') + '" data-audit-cat="' + c + '">' + lbl + '</button>';
-                      }).join('') +
+                  '<div class="st-row-top">' +
+                    '<div>' +
+                      '<h2 class="st-sec-title">实时工作台事件时间线</h2>' +
+                      '<p class="st-sec-desc">按分类或关键词过滤控制台日志、部署传输与节点诊断事件</p>' +
                     '</div>' +
-                    '<input type="text" class="wb-input" data-audit-search value="' + safeEscape(pCtx, query) + '" placeholder="搜索节点、模块或消息..." style="width:210px;" />' +
+                    '<div class="st-actions-inline">' +
+                      '<div class="st-segmented">' +
+                        ['all', 'logs', 'transfers', 'diagnostics'].map(function (c) {
+                          var lbl = c === 'all' ? '全部' : (c === 'logs' ? '日志' : (c === 'transfers' ? '部署传输' : '连接诊断'));
+                          return '<button type="button" class="st-seg-btn' + (activeCat === c ? ' is-active' : '') + '" data-audit-cat="' + c + '">' + lbl + '</button>';
+                        }).join('') +
+                      '</div>' +
+                      '<input type="text" class="wb-input" data-audit-search value="' + safeEscape(pCtx, query) + '" placeholder="搜索节点、模块或消息..." style="width:220px;" />' +
+                    '</div>' +
                   '</div>' +
                 '</div>' +
-                '<div class="st-table-wrap">' +
-                  '<table class="st-reg-table">' +
-                    '<thead><tr><th>时间</th><th>级别</th><th>分类</th><th>节点</th><th>来源</th><th>审计详情</th></tr></thead>' +
-                    '<tbody>' +
-                      (filtered.length
-                        ? filtered.map(function (ev) {
-                            var lvlTone = ev.level === 'ERROR' ? 'rose' : (ev.level === 'WARN' ? 'amber' : 'emerald');
-                            return (
-                              '<tr>' +
-                                '<td><span class="wb-mono" style="color:var(--text-muted);">' + safeEscape(pCtx, ev.ts) + '</span></td>' +
-                                '<td><span class="wb-badge wb-badge-' + lvlTone + '">' + safeEscape(pCtx, ev.level) + '</span></td>' +
-                                '<td><span class="wb-badge wb-badge-neutral">' + safeEscape(pCtx, ev.category) + '</span></td>' +
-                                '<td><code class="wb-mono" style="color:var(--accent);">' + safeEscape(pCtx, ev.server) + '</code></td>' +
-                                '<td><span class="wb-mono" style="color:var(--text-secondary);">' + safeEscape(pCtx, ev.source) + '</span></td>' +
-                                '<td>' + safeEscape(pCtx, ev.message) + '</td>' +
-                              '</tr>'
-                            );
-                          }).join('')
-                        : '<tr><td colspan="6" style="text-align:center;padding:22px;color:var(--text-muted);">没有匹配当前筛选条件的审计事件</td></tr>') +
-                    '</tbody>' +
-                  '</table>' +
+                '<div class="st-row is-stack" style="border-bottom:none;padding-bottom:0;">' +
+                  '<div class="st-table-wrap">' +
+                    '<table class="st-reg-table">' +
+                      '<thead><tr><th>时间</th><th>级别</th><th>分类</th><th>节点</th><th>来源</th><th>审计详情</th></tr></thead>' +
+                      '<tbody>' +
+                        (filtered.length
+                          ? filtered.map(function (ev) {
+                              var lvlTone = ev.level === 'ERROR' ? 'rose' : (ev.level === 'WARN' ? 'amber' : 'emerald');
+                              return (
+                                '<tr>' +
+                                  '<td><span class="wb-mono" style="color:var(--text-muted);">' + safeEscape(pCtx, ev.ts) + '</span></td>' +
+                                  '<td><span class="wb-badge wb-badge-' + lvlTone + '">' + safeEscape(pCtx, ev.level) + '</span></td>' +
+                                  '<td><span class="wb-badge wb-badge-neutral">' + safeEscape(pCtx, ev.category) + '</span></td>' +
+                                  '<td><code class="wb-mono" style="color:var(--accent);">' + safeEscape(pCtx, ev.server) + '</code></td>' +
+                                  '<td><span class="wb-mono" style="color:var(--text-secondary);">' + safeEscape(pCtx, ev.source) + '</span></td>' +
+                                  '<td>' + safeEscape(pCtx, ev.message) + '</td>' +
+                                '</tr>'
+                              );
+                            }).join('')
+                          : '<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted);">没有匹配当前筛选条件的审计事件</td></tr>') +
+                      '</tbody>' +
+                    '</table>' +
+                  '</div>' +
                 '</div>' +
               '</section>' +
             '</div>';
@@ -1848,8 +1744,8 @@
           '<div class="st-modal-stack">' +
             '<div class="st-drop-bar" data-role="drop-zone">' +
               '<div>' +
-                '<div style="font-size:12.5px;font-weight:500;color:var(--text-primary);">选择本地备份文件 (.json)</div>' +
-                '<div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">支持拖拽文件到此区域，或点击右侧按钮选取</div>' +
+                '<div style="font-size:13px;font-weight:500;color:var(--text-primary);">选择本地备份文件 (.json)</div>' +
+                '<div style="font-size:12px;color:var(--text-muted);margin-top:2px;">支持拖拽文件到此区域，或点击右侧按钮选取</div>' +
               '</div>' +
               '<label class="wb-btn wb-btn-ghost wb-btn-sm" style="cursor:pointer;">' +
                 '<span class="material-symbols-outlined" style="font-size:15px;">upload_file</span>' +
@@ -2011,16 +1907,6 @@
     headerActions: function (ctx) {
       return [
         {
-          id: 'settings-export-quick',
-          label: '导出备份',
-          icon: 'download',
-          variant: 'ghost',
-          onClick: function () {
-            var mask = activeController ? activeController.getExportMaskSecrets() : true;
-            triggerJsonDownload(ctx, mask);
-          }
-        },
-        {
           id: 'settings-save-prefs',
           label: '保存偏好',
           icon: 'check',
@@ -2047,7 +1933,7 @@
 
       var requestedSection = normalizeSectionParam(ctx.routeParams && (ctx.routeParams.section || ctx.routeParams.tab));
       var activeCategory = requestedSection || 'appearance';
-      var viewMode = 'all'; // 'all' (smooth scroll-anchor) | 'focus' (single active section)
+      var showAllSections = false; // Focused single-section view by default (Stitch v2)
       var exportMaskSecrets = settings.maskSecretsByDefault;
       var lastPagesSig = getPagesSignature(pages);
       var lastRouteSection = requestedSection;
@@ -2056,122 +1942,110 @@
       var flashTimer = null;
       var observer = null;
 
+      function sectionHiddenClass(secId) {
+        return !showAllSections && activeCategory !== secId ? ' is-hidden' : '';
+      }
+
       container.innerHTML =
         '<div class="st-page">' +
           '<div class="st-header">' +
             '<div>' +
               '<h1 class="st-header-title">工作台设置与扩展</h1>' +
-              '<p class="st-header-sub">配置暗黑主题引擎、通信适配器模式、MCP 部署策略、本地数据安全备份与可扩展子页面注册表。</p>' +
+              '<p class="st-header-sub">配置暗黑主题、通信适配器模式、本地安全策略及可扩展子页面注册表。</p>' +
             '</div>' +
-            '<div class="st-header-meta">' +
-              '<span class="wb-badge ' + (settings.connectionMode === 'live' ? 'wb-badge-emerald' : 'wb-badge-amber') + '" data-role="header-mode-badge">' +
-                (settings.connectionMode === 'live' ? 'Adapter: Live' : 'Adapter: Mock') +
-              '</span>' +
-              '<span class="wb-badge wb-badge-neutral wb-mono">Workbench v1.2</span>' +
-            '</div>' +
+            '<span class="st-ver-pill">v1.2</span>' +
           '</div>' +
 
           '<div class="st-layout">' +
-            '<!-- Left Sticky Category Menu -->' +
+            '<!-- Ultra-clean Borderless Left Category Rail -->' +
             '<aside class="st-nav-rail" aria-label="设置分类导航">' +
               '<nav class="st-nav-list">' +
                 CATEGORIES.map(function (cat) {
                   var isAct = cat.id === activeCategory;
                   return (
-                    '<button type="button" class="st-cat-btn' + (isAct ? ' is-active' : '') + '" data-cat="' + cat.id + '">' +
-                      '<span class="st-cat-left">' +
-                        '<span class="material-symbols-outlined st-cat-icon">' + cat.icon + '</span>' +
-                        '<span class="st-cat-label">' + safeEscape(ctx, cat.label) + '</span>' +
-                      '</span>' +
-                      '<span class="st-cat-right">' +
-                        (cat.id === 'extensions' ? '<span class="st-cat-count" data-role="nav-ext-count">' + pages.length + '</span>' : '') +
-                        '<span class="st-cat-dot" aria-hidden="true"></span>' +
-                      '</span>' +
+                    '<button type="button" class="st-cat-btn' + (isAct ? ' is-active' : '') + '" data-cat="' + cat.id + '" title="' + safeEscape(ctx, cat.label) + '">' +
+                      '<span class="st-cat-label">' + safeEscape(ctx, cat.label) + '</span>' +
+                      '<span class="st-cat-dot" aria-hidden="true"></span>' +
                     '</button>'
                   );
                 }).join('') +
               '</nav>' +
 
-              '<div class="st-view-toggle" role="group" aria-label="浏览视图模式">' +
-                '<button type="button" class="st-view-btn is-active" data-view-mode="all">全部展开</button>' +
-                '<button type="button" class="st-view-btn" data-view-mode="focus">聚焦当前</button>' +
-              '</div>' +
-
-              '<div class="st-summary-box">' +
-                '<div class="st-summary-title">Active Profile</div>' +
-                '<div class="st-summary-row"><span class="st-summary-k">暗黑主题</span><span class="st-summary-v" data-role="sum-theme">' + safeEscape(ctx, settings.themeVariant) + '</span></div>' +
-                '<div class="st-summary-row"><span class="st-summary-k">强调色</span><span class="st-summary-v"><i class="st-summary-swatch" data-role="sum-accent-dot" style="background:' + safeEscape(ctx, settings.accentColor) + ';"></i><span data-role="sum-accent-hex">' + safeEscape(ctx, settings.accentColor) + '</span></span></div>' +
-                '<div class="st-summary-row"><span class="st-summary-k">通信模式</span><span class="st-summary-v" data-role="sum-mode">' + (settings.connectionMode === 'live' ? 'Live' : 'Mock') + '</span></div>' +
-                '<div class="st-summary-row"><span class="st-summary-k">已注册子页</span><span class="st-summary-v" data-role="sum-pages">' + pages.length + ' pages</span></div>' +
+              '<div class="st-rail-footer">' +
+                '<button type="button" class="st-rail-toggle" data-action="toggle-show-all" aria-pressed="false">' +
+                  '<span class="material-symbols-outlined" data-role="view-mode-icon">expand_more</span>' +
+                  '<span data-role="view-mode-label">查看全部设置</span>' +
+                '</button>' +
               '</div>' +
             '</aside>' +
 
-            '<!-- Right Content Cards -->' +
+            '<!-- Right Focused Settings Card -->' +
             '<div class="st-content">' +
 
               '<!-- 1. 外观 Appearance -->' +
-              '<section class="st-section" id="settings-sec-appearance" data-section="appearance">' +
+              '<section class="st-section' + sectionHiddenClass('appearance') + '" id="settings-sec-appearance" data-section="appearance">' +
                 '<div class="st-sec-head">' +
-                  '<div>' +
-                    '<h2 class="st-sec-title">外观与暗黑主题</h2>' +
-                    '<p class="st-sec-desc">所有外观偏好通过 CSS 变量引擎实时生效，无需刷新工作台</p>' +
-                  '</div>' +
-                  '<span class="wb-badge wb-badge-cyan wb-mono">Theme Engine</span>' +
+                  '<h2 class="st-sec-title">外观与暗黑主题</h2>' +
+                  '<p class="st-sec-desc">自定义工作台暗黑表面层级、强调色、字体与界面密度，所有更改实时生效</p>' +
                 '</div>' +
 
-                '<div>' +
-                  '<div class="st-field-label">暗黑主题变体 (Dark Theme Variant)</div>' +
-                  '<div class="st-field-desc">切换全局侧边栏、主画布与卡片面板的暗黑材质层级</div>' +
+                '<div class="st-row is-stack">' +
+                  '<div>' +
+                    '<div class="st-field-label">暗黑主题变体</div>' +
+                    '<div class="st-field-desc">选择适合当前环境光线的暗黑表面色调</div>' +
+                  '</div>' +
                   '<div class="st-theme-grid" data-role="theme-grid">' +
                     renderThemeSwatchesHtml(settings.themeVariant, ctx) +
                   '</div>' +
                 '</div>' +
 
-                '<div class="st-divider"></div>' +
-
-                '<div class="st-inline-row">' +
-                  '<div class="st-inline-info">' +
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
                     '<div class="st-field-label">主强调色 (Accent Color)</div>' +
-                    '<div class="st-field-desc">应用于激活态边框、高亮指示器、主要按钮与终端光标，支持自定义十六进制色值</div>' +
+                    '<div class="st-field-desc">用于激活状态指示、焦点边框与主要操作按钮，支持自定义色值</div>' +
                   '</div>' +
-                  '<div data-role="accent-bar-wrap">' + renderAccentBarHtml(settings.accentColor, ctx) + '</div>' +
+                  '<div class="st-row-control" data-role="accent-bar-wrap">' +
+                    renderAccentBarHtml(settings.accentColor, ctx) +
+                  '</div>' +
                 '</div>' +
 
-                '<div class="st-divider"></div>' +
-
-                '<div class="st-inline-row">' +
-                  '<div class="st-inline-info">' +
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
                     '<div class="st-field-label">界面密度 (UI Density)</div>' +
-                    '<div class="st-field-desc">控制卡片内边距、表格行高与组件呼吸间距</div>' +
+                    '<div class="st-field-desc">调整表格行高、卡片内边距与列表紧凑度</div>' +
                   '</div>' +
-                  renderSegmentedHtml('density', DENSITY_OPTIONS, settings.density, ctx) +
+                  '<div class="st-row-control">' +
+                    renderSegmentedHtml('density', DENSITY_OPTIONS, settings.density, ctx) +
+                  '</div>' +
                 '</div>' +
 
-                '<div class="st-inline-row">' +
-                  '<div class="st-inline-info">' +
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
                     '<div class="st-field-label">全局字号 (Global Font Size)</div>' +
                     '<div class="st-field-desc">调节界面正文与配置表单的基准字体大小</div>' +
                   '</div>' +
-                  renderSegmentedHtml('fontSize', FONT_SIZE_OPTIONS, settings.fontSize, ctx) +
+                  '<div class="st-row-control">' +
+                    renderSegmentedHtml('fontSize', FONT_SIZE_OPTIONS, settings.fontSize, ctx) +
+                  '</div>' +
                 '</div>' +
 
-                '<div class="st-divider"></div>' +
-
-                '<div>' +
-                  '<div class="st-inline-row">' +
-                    '<div class="st-inline-info">' +
+                '<div class="st-row is-stack">' +
+                  '<div class="st-row-top">' +
+                    '<div class="st-row-info">' +
                       '<label class="st-field-label" for="st-mono-font-select">等宽字体 (Monospace Font)</label>' +
-                      '<div class="st-field-desc">用于节点 IP、端口、RTT 延迟、日志输出与 JSON-RPC 载荷显示</div>' +
+                      '<div class="st-field-desc">应用于日志流、命令终端与 JSON 配置编辑器</div>' +
                     '</div>' +
-                    '<select id="st-mono-font-select" class="wb-select wb-mono" data-setting-select="monoFont" style="min-width:220px;">' +
-                      MONO_FONT_OPTIONS.map(function (f) {
-                        return '<option value="' + safeEscape(ctx, f.value) + '"' + (settings.monoFont === f.value ? ' selected' : '') + '>' + safeEscape(ctx, f.label) + '</option>';
-                      }).join('') +
-                    '</select>' +
+                    '<div class="st-row-control">' +
+                      '<select id="st-mono-font-select" class="wb-select wb-mono st-control-w" data-setting-select="monoFont">' +
+                        MONO_FONT_OPTIONS.map(function (f) {
+                          return '<option value="' + safeEscape(ctx, f.value) + '"' + (settings.monoFont === f.value ? ' selected' : '') + '>' + safeEscape(ctx, f.label) + '</option>';
+                        }).join('') +
+                      '</select>' +
+                    '</div>' +
                   '</div>' +
                   '<div class="st-mono-preview">' +
                     '<div class="st-mono-preview-head">' +
-                      '<span>LIVE CODE &amp; METRICS PREVIEW</span>' +
+                      '<span>LIVE MONOSPACE PREVIEW</span>' +
                       '<span data-role="mono-preview-label">' + safeEscape(ctx, settings.monoFont) + ' · tabular-nums</span>' +
                     '</div>' +
                     '<div class="st-mono-preview-line" data-role="mono-preview-line" style="font-family:' + getMonoStack(settings.monoFont) + ';">' +
@@ -2185,124 +2059,151 @@
                   '</div>' +
                 '</div>' +
 
-                '<div class="st-divider"></div>' +
-
-                '<div class="st-toggle-list is-3col">' +
-                  renderToggleRowHtml('sidebarCollapsed', '侧边栏默认收起', '保持左侧导航栏为紧凑图标态', settings.sidebarCollapsed, ctx) +
-                  renderToggleRowHtml('showSparklines', '显示实时 Sparkline 趋势图', '在运行态卡片展示延迟趋势线', settings.showSparklines, ctx) +
-                  renderToggleRowHtml('reducedMotion', '减弱动态效果 (Reduced Motion)', '降低过渡动画与脉冲微交互', settings.reducedMotion, ctx) +
-                '</div>' +
+                renderToggleRowHtml('sidebarCollapsed', '侧边栏默认收起', '保持左侧导航栏为紧凑图标模式，释放更多画布空间', settings.sidebarCollapsed, ctx) +
+                renderToggleRowHtml('showSparklines', '显示实时 Sparkline 趋势图', '在运行态卡片中展示延迟趋势微图表', settings.showSparklines, ctx) +
+                renderToggleRowHtml('reducedMotion', '减弱动态效果 (Reduced Motion)', '禁用过渡动画与微交互', settings.reducedMotion, ctx) +
               '</section>' +
 
               '<!-- 2. 通用与连接 General -->' +
-              '<section class="st-section" id="settings-sec-general" data-section="general">' +
+              '<section class="st-section' + sectionHiddenClass('general') + '" id="settings-sec-general" data-section="general">' +
                 '<div class="st-sec-head">' +
-                  '<div>' +
-                    '<h2 class="st-sec-title">通用与通信模式</h2>' +
-                    '<p class="st-sec-desc">切换远端 Agent 通信适配器、本地 SSH 桥接地址、轮询周期与告警提醒</p>' +
+                  '<h2 class="st-sec-title">通用与通信连接</h2>' +
+                  '<p class="st-sec-desc">配置远端 Agent 通信适配器模式、本地 SSH 桥接地址、健康检查与通知偏好</p>' +
+                '</div>' +
+
+                '<div class="st-row is-stack">' +
+                  '<div class="st-row-top">' +
+                    '<div class="st-row-info">' +
+                      '<div class="st-field-label">通信适配器模式 (Adapter Mode)</div>' +
+                      '<div class="st-field-desc">在内置仿真演示与真实远端 mcp-relay-agent 直连之间切换</div>' +
+                    '</div>' +
+                    '<div class="st-row-control">' +
+                      renderSegmentedHtml(
+                        'connectionMode',
+                        [
+                          { value: 'mock', label: 'Mock 模拟演示' },
+                          { value: 'live', label: 'Live Remote Agent 直连' }
+                        ],
+                        settings.connectionMode,
+                        ctx
+                      ) +
+                    '</div>' +
                   '</div>' +
-                  '<span class="wb-badge ' + (settings.connectionMode === 'live' ? 'wb-badge-emerald' : 'wb-badge-amber') + ' wb-mono" data-role="general-mode-badge">' +
-                    (settings.connectionMode === 'live' ? 'Adapter: Live' : 'Adapter: Mock') +
-                  '</span>' +
-                '</div>' +
-
-                '<div class="st-inline-row">' +
-                  '<div class="st-inline-info">' +
-                    '<div class="st-field-label">通信适配器模式 (Transport Adapter Mode)</div>' +
-                    '<div class="st-field-desc">在本地内置演示仿真器与真实远端 mcp-relay-agent 直连通道之间实时切换</div>' +
+                  '<div data-role="adapter-callout-wrap">' +
+                    renderAdapterCalloutHtml(state, settings) +
                   '</div>' +
-                  renderSegmentedHtml(
-                    'connectionMode',
-                    [
-                      { value: 'mock', label: 'Mock 模拟演示' },
-                      { value: 'live', label: 'Live Remote Agent 直连' }
-                    ],
-                    settings.connectionMode,
-                    ctx
-                  ) +
                 '</div>' +
 
-                '<div data-role="adapter-callout-wrap">' +
-                  renderAdapterCalloutHtml(state, settings, ctx) +
-                '</div>' +
-
-                '<div class="st-grid-2">' +
-                  '<div>' +
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
                     '<label class="st-field-label" for="st-ssh-bridge">Local SSH Bridge URL（可选）</label>' +
-                    '<input id="st-ssh-bridge" type="text" class="wb-input wb-mono" data-setting-input="sshBridgeUrl" value="' + safeEscape(ctx, settings.sshBridgeUrl) + '" placeholder="http://127.0.0.1:17320" style="width:100%;" />' +
-                    '<div class="st-field-desc" style="margin-top:4px;">可选：用于裸机节点通过本机 SSH 桥接自动下发 Bootstrap 脚本</div>' +
+                    '<div class="st-field-desc">用于裸机节点通过本机 SSH 桥接自动下发 Bootstrap 脚本</div>' +
                   '</div>' +
-                  '<div>' +
+                  '<div class="st-row-control">' +
+                    '<input id="st-ssh-bridge" type="text" class="wb-input wb-mono st-control-w" data-setting-input="sshBridgeUrl" value="' + safeEscape(ctx, settings.sshBridgeUrl) + '" placeholder="http://127.0.0.1:17320" />' +
+                  '</div>' +
+                '</div>' +
+
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
                     '<label class="st-field-label" for="st-default-page">默认启动子页面 (Default Landing)</label>' +
-                    '<select id="st-default-page" class="wb-select" data-setting-select="defaultPage" data-role="default-page-select" style="width:100%;">' +
+                    '<div class="st-field-desc">打开工作台时自动进入的首页，实时同步所有已注册子页面</div>' +
+                  '</div>' +
+                  '<div class="st-row-control">' +
+                    '<select id="st-default-page" class="wb-select st-control-w" data-setting-select="defaultPage" data-role="default-page-select">' +
                       renderDefaultPageOptionsHtml(pages, settings.defaultPage, ctx) +
                     '</select>' +
-                    '<div class="st-field-desc" style="margin-top:4px;">自动同步已注册的内置与扩展子页面列表</div>' +
                   '</div>' +
-                  '<div>' +
+                '</div>' +
+
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
                     '<label class="st-field-label" for="st-lang-select">界面语言偏好 (Language)</label>' +
-                    '<select id="st-lang-select" class="wb-select" data-setting-select="language" style="width:100%;">' +
+                    '<div class="st-field-desc">设置工作台界面文案与技术术语语言</div>' +
+                  '</div>' +
+                  '<div class="st-row-control">' +
+                    '<select id="st-lang-select" class="wb-select st-control-w" data-setting-select="language">' +
                       '<option value="zh-CN"' + (settings.language === 'zh-CN' ? ' selected' : '') + '>简体中文 / 技术术语英文</option>' +
                       '<option value="en-US"' + (settings.language === 'en-US' ? ' selected' : '') + '>English</option>' +
                     '</select>' +
                   '</div>' +
-                  '<div>' +
+                '</div>' +
+
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
                     '<label class="st-field-label" for="st-local-dir">本地 MCP 默认扫描目录</label>' +
-                    '<input id="st-local-dir" type="text" class="wb-input wb-mono" data-setting-input="localMcpDir" value="' + safeEscape(ctx, settings.localMcpDir) + '" placeholder="~/mcp-servers" style="width:100%;" />' +
+                    '<div class="st-field-desc">上传或导入本地 MCP 服务项目时的默认路径提示</div>' +
                   '</div>' +
-                  '<div>' +
+                  '<div class="st-row-control">' +
+                    '<input id="st-local-dir" type="text" class="wb-input wb-mono st-control-w" data-setting-input="localMcpDir" value="' + safeEscape(ctx, settings.localMcpDir) + '" placeholder="~/mcp-servers" />' +
+                  '</div>' +
+                '</div>' +
+
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
                     '<div class="st-field-label">自动健康检查轮询间隔</div>' +
-                    '<div style="margin-top:6px;">' +
-                      renderSegmentedHtml('healthPollIntervalSec', POLL_OPTIONS, settings.healthPollIntervalSec, ctx) +
-                    '</div>' +
+                    '<div class="st-field-desc">定期探测受管服务器与运行中 MCP 实例的存活状态</div>' +
                   '</div>' +
-                  '<div>' +
+                  '<div class="st-row-control">' +
+                    renderSegmentedHtml('healthPollIntervalSec', POLL_OPTIONS, settings.healthPollIntervalSec, ctx) +
+                  '</div>' +
+                '</div>' +
+
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
                     '<label class="st-field-label" for="st-timeout">请求超时时间 (Request Timeout)</label>' +
-                    '<div class="st-input-group">' +
+                    '<div class="st-field-desc">远端 Agent 管理接口与心跳探测的最长等待时间</div>' +
+                  '</div>' +
+                  '<div class="st-row-control">' +
+                    '<div class="st-input-group st-control-w-sm">' +
                       '<input id="st-timeout" type="number" min="1000" max="120000" step="500" class="wb-input wb-mono" data-setting-input="requestTimeoutMs" value="' + safeEscape(ctx, settings.requestTimeoutMs) + '" />' +
                       '<span class="st-input-unit">ms</span>' +
                     '</div>' +
                   '</div>' +
                 '</div>' +
 
-                '<div class="st-divider"></div>' +
-
-                '<div class="st-toggle-list">' +
-                  renderToggleRowHtml('notifyOnDeploy', '部署完成提醒', 'MCP 上传安装并完成握手校验后推送通知提示', settings.notifyOnDeploy, ctx) +
-                  renderToggleRowHtml('notifyOnOffline', '节点掉线告警', '当已托管服务器 Agent 心跳失败或延迟异常时发出警告', settings.notifyOnOffline, ctx) +
-                '</div>' +
+                renderToggleRowHtml('notifyOnDeploy', '部署完成提醒', 'MCP 上传安装并完成握手校验后推送通知提示', settings.notifyOnDeploy, ctx) +
+                renderToggleRowHtml('notifyOnOffline', '节点掉线告警', '当已托管服务器 Agent 心跳失败或延迟异常时发出警告', settings.notifyOnOffline, ctx) +
               '</section>' +
 
               '<!-- 3. 部署默认策略 Deploy -->' +
-              '<section class="st-section" id="settings-sec-deploy" data-section="deploy">' +
+              '<section class="st-section' + sectionHiddenClass('deploy') + '" id="settings-sec-deploy" data-section="deploy">' +
                 '<div class="st-sec-head">' +
-                  '<div>' +
-                    '<h2 class="st-sec-title">上传与部署默认策略</h2>' +
-                    '<p class="st-sec-desc">预置新部署 MCP 服务的协议、桥接暴露模式、进程托管方式与文件打包忽略规则</p>' +
-                  '</div>' +
-                  '<span class="wb-badge wb-badge-violet wb-mono">Deploy Policy</span>' +
+                  '<h2 class="st-sec-title">上传与部署默认策略</h2>' +
+                  '<p class="st-sec-desc">预置新部署 MCP 服务的传输协议、桥接暴露模式、进程托管方式与文件打包忽略规则</p>' +
                 '</div>' +
 
-                '<div class="st-inline-row">' +
-                  '<div class="st-inline-info">' +
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
                     '<div class="st-field-label">默认 MCP 传输协议 (Default Transport)</div>' +
                     '<div class="st-field-desc">新建上传任务时自动选中的源服务通信方式</div>' +
                   '</div>' +
-                  renderSegmentedHtml('defaultTransport', TRANSPORT_OPTIONS, settings.defaultTransport, ctx) +
+                  '<div class="st-row-control">' +
+                    renderSegmentedHtml('defaultTransport', TRANSPORT_OPTIONS, settings.defaultTransport, ctx) +
+                  '</div>' +
                 '</div>' +
 
-                '<div class="st-grid-2">' +
-                  '<div>' +
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
                     '<label class="st-field-label" for="st-bridge-mode">默认协议桥接模式 (Bridge Mode)</label>' +
-                    '<select id="st-bridge-mode" class="wb-select" data-setting-select="defaultBridgeMode" style="width:100%;">' +
+                    '<div class="st-field-desc">将本地 stdio 服务自动转换或透传为远端网络端点</div>' +
+                  '</div>' +
+                  '<div class="st-row-control">' +
+                    '<select id="st-bridge-mode" class="wb-select st-control-w-lg" data-setting-select="defaultBridgeMode">' +
                       BRIDGE_MODE_OPTIONS.map(function (o) {
                         return '<option value="' + safeEscape(ctx, o.value) + '"' + (settings.defaultBridgeMode === o.value ? ' selected' : '') + '>' + safeEscape(ctx, o.label) + '</option>';
                       }).join('') +
                     '</select>' +
                   '</div>' +
-                  '<div>' +
+                '</div>' +
+
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
                     '<label class="st-field-label" for="st-proc-mgr">默认进程管理器 (Process Manager)</label>' +
-                    '<select id="st-proc-mgr" class="wb-select" data-setting-select="defaultProcessManager" style="width:100%;">' +
+                    '<div class="st-field-desc">远端服务器托管 MCP 守护进程时默认采用的运行时</div>' +
+                  '</div>' +
+                  '<div class="st-row-control">' +
+                    '<select id="st-proc-mgr" class="wb-select st-control-w-lg" data-setting-select="defaultProcessManager">' +
                       PROCESS_MANAGER_OPTIONS.map(function (o) {
                         return '<option value="' + safeEscape(ctx, o.value) + '"' + (settings.defaultProcessManager === o.value ? ' selected' : '') + '>' + safeEscape(ctx, o.label) + '</option>';
                       }).join('') +
@@ -2310,39 +2211,40 @@
                   '</div>' +
                 '</div>' +
 
-                '<div class="st-toggle-list">' +
-                  renderToggleRowHtml('autoCompressUpload', '上传前自动打包压缩', '批量上传本地目录时先剔除忽略文件并合并压缩传输负载', settings.autoCompressUpload, ctx) +
-                  renderToggleRowHtml('autoRollbackOnFail', '部署失败自动回滚到上一版本', '启动失败或 MCP Initialize 握手超时时自动恢复旧版进程', settings.autoRollbackOnFail, ctx) +
-                '</div>' +
+                renderToggleRowHtml('autoCompressUpload', '上传前自动打包压缩', '批量上传本地目录时剔除忽略文件并合并压缩传输负载', settings.autoCompressUpload, ctx) +
+                renderToggleRowHtml('autoRollbackOnFail', '部署失败自动回滚到上一版本', '启动失败或 MCP Initialize 握手超时时自动恢复旧版进程', settings.autoRollbackOnFail, ctx) +
 
-                '<div>' +
-                  '<div class="st-field-head">' +
-                    '<label class="st-field-label" for="st-ignore-patterns" style="margin-bottom:0;">上传忽略规则 (Ignore Patterns)</label>' +
-                    '<div style="display:flex;align-items:center;gap:8px;">' +
-                      '<span class="wb-badge wb-badge-neutral wb-mono" data-role="ignore-count">' + countIgnorePatterns(settings.ignorePatterns) + ' 条规则</span>' +
+                '<div class="st-row is-stack">' +
+                  '<div class="st-row-top">' +
+                    '<div class="st-row-info">' +
+                      '<label class="st-field-label" for="st-ignore-patterns">上传忽略规则 (Ignore Patterns)</label>' +
+                      '<div class="st-field-desc">使用逗号或换行分隔，上传本地目录时自动排除这些路径以缩减传输体积</div>' +
+                    '</div>' +
+                    '<div class="st-row-control">' +
+                      '<span class="st-meta-mono" data-role="ignore-count">' + countIgnorePatterns(settings.ignorePatterns) + ' 条规则</span>' +
                       '<button type="button" class="st-link-btn" data-action="reset-ignore">恢复默认</button>' +
                     '</div>' +
                   '</div>' +
-                  '<textarea id="st-ignore-patterns" class="wb-textarea wb-mono" data-setting-input="ignorePatterns" rows="3" spellcheck="false" style="width:100%;font-size:12px;">' + safeEscape(ctx, settings.ignorePatterns) + '</textarea>' +
-                  '<div class="st-field-desc" style="margin-top:4px;">使用逗号或换行分隔，上传本地目录时自动排除这些路径以大幅缩减传输体积</div>' +
+                  '<textarea id="st-ignore-patterns" class="wb-textarea wb-mono" data-setting-input="ignorePatterns" rows="3" spellcheck="false" style="width:100%;">' + safeEscape(ctx, settings.ignorePatterns) + '</textarea>' +
                 '</div>' +
               '</section>' +
 
               '<!-- 4. 安全与数据管理 Security -->' +
-              '<section class="st-section" id="settings-sec-security" data-section="security">' +
+              '<section class="st-section' + sectionHiddenClass('security') + '" id="settings-sec-security" data-section="security">' +
                 '<div class="st-sec-head">' +
-                  '<div>' +
-                    '<h2 class="st-sec-title">数据备份与安全</h2>' +
-                    '<p class="st-sec-desc">管理凭据默认掩码、空闲安全提示、全量配置 JSON 导出导入及演示环境重置</p>' +
-                  '</div>' +
-                  '<span class="wb-badge wb-badge-emerald wb-mono">Local Vault</span>' +
+                  '<h2 class="st-sec-title">安全与数据管理</h2>' +
+                  '<p class="st-sec-desc">管理敏感凭据默认掩码、空闲提醒、JSON 配置备份恢复与工作台数据重置</p>' +
                 '</div>' +
 
-                '<div class="st-grid-2">' +
-                  renderToggleRowHtml('maskSecretsByDefault', '默认自动掩码敏感凭据 (Token / 私钥)', '在服务器卡片、Bootstrap 脚本与日志面板中隐藏明文密钥', settings.maskSecretsByDefault, ctx) +
-                  '<div class="st-toggle-row" style="flex-direction:column;align-items:stretch;gap:6px;">' +
-                    '<label class="st-toggle-row-title" for="st-idle-notice">会话空闲提醒 (Session Idle Notice)</label>' +
-                    '<select id="st-idle-notice" class="wb-select" data-setting-select="autoLockMinutes" style="width:100%;">' +
+                renderToggleRowHtml('maskSecretsByDefault', '默认自动掩码敏感凭据 (Token / 私钥)', '在服务器卡片、Bootstrap 脚本与日志面板中隐藏明文密钥', settings.maskSecretsByDefault, ctx) +
+
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
+                    '<label class="st-field-label" for="st-idle-notice">会话空闲提醒 (Session Idle Notice)</label>' +
+                    '<div class="st-field-desc">长时间无操作时发出安全提示，防止控制台意外暴露</div>' +
+                  '</div>' +
+                  '<div class="st-row-control">' +
+                    '<select id="st-idle-notice" class="wb-select st-control-w" data-setting-select="autoLockMinutes">' +
                       IDLE_OPTIONS.map(function (o) {
                         return '<option value="' + o.value + '"' + (Number(settings.autoLockMinutes) === o.value ? ' selected' : '') + '>' + safeEscape(ctx, o.label) + '</option>';
                       }).join('') +
@@ -2350,13 +2252,13 @@
                   '</div>' +
                 '</div>' +
 
-                '<div class="st-backup-box">' +
-                  '<div class="st-storage-meta">' +
-                    '<div style="display:flex;align-items:center;gap:8px;">' +
-                      '<span class="material-symbols-outlined" style="font-size:17px;color:var(--accent);">database</span>' +
-                      '<span style="font-weight:500;color:var(--text-primary);">工作台配置备份与恢复</span>' +
+                '<div class="st-row is-stack">' +
+                  '<div class="st-row-top">' +
+                    '<div class="st-row-info">' +
+                      '<div class="st-field-label">工作台配置备份与恢复</div>' +
+                      '<div class="st-field-desc">导出全部服务器、MCP 配置与偏好为本地 JSON 文件，或从备份恢复</div>' +
                     '</div>' +
-                    '<span class="wb-mono" style="font-size:11.5px;color:var(--text-muted);" data-role="storage-snapshot">' +
+                    '<span class="st-meta-mono" data-role="storage-snapshot">' +
                       (state.servers || []).length + ' 台服务器 · ' + (state.mcps || []).length + ' 个 MCP · ~' + estimateStorageKb(state) + ' KB' +
                     '</span>' +
                   '</div>' +
@@ -2364,10 +2266,10 @@
                   '<label class="st-checkbox-row">' +
                     '<input type="checkbox" data-role="export-mask-secrets"' + (exportMaskSecrets ? ' checked' : '') + ' />' +
                     '<span>导出时脱敏 Token 与 SSH 私钥</span>' +
-                    '<span style="font-size:11.5px;color:var(--text-muted);">（推荐用于跨团队共享配置，保留节点结构但隐藏敏感密钥）</span>' +
+                    '<span style="font-size:12px;color:var(--text-muted);">（推荐用于跨团队共享，保留结构但隐藏敏感密钥）</span>' +
                   '</label>' +
 
-                  '<div class="st-actions-row">' +
+                  '<div class="st-actions-inline">' +
                     '<button type="button" class="wb-btn" data-action="export-json">' +
                       '<span class="material-symbols-outlined" style="font-size:16px;">download</span>' +
                       '<span>导出配置 JSON</span>' +
@@ -2376,7 +2278,15 @@
                       '<span class="material-symbols-outlined" style="font-size:16px;">upload</span>' +
                       '<span>导入配置 JSON</span>' +
                     '</button>' +
-                    '<span class="st-spacer"></span>' +
+                  '</div>' +
+                '</div>' +
+
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
+                    '<div class="st-field-label">演示沙箱与数据重置</div>' +
+                    '<div class="st-field-desc">载入演示节点以便快速体验，或清空所有数据恢复空白 Live 工作台</div>' +
+                  '</div>' +
+                  '<div class="st-row-control">' +
                     '<button type="button" class="wb-btn" data-action="load-demo">' +
                       '<span class="material-symbols-outlined" style="font-size:16px;">science</span>' +
                       '<span>载入演示数据</span>' +
@@ -2390,47 +2300,58 @@
               '</section>' +
 
               '<!-- 5. 子页面扩展注册表 Extensions -->' +
-              '<section class="st-section" id="settings-sec-extensions" data-section="extensions">' +
+              '<section class="st-section' + sectionHiddenClass('extensions') + '" id="settings-sec-extensions" data-section="extensions">' +
                 '<div class="st-sec-head">' +
+                  '<h2 class="st-sec-title">子页面扩展注册表</h2>' +
+                  '<p class="st-sec-desc">所有工作台模块均通过统一 Page Registry 声明加载（当前已注册 <span data-role="ext-count-text">' + pages.length + '</span> 个子页面），支持热插拔挂载</p>' +
+                '</div>' +
+
+                '<div class="st-row is-stack">' +
+                  '<div data-role="demo-ext-banner">' +
+                    renderDemoExtBannerHtml(isDemoMounted) +
+                  '</div>' +
+                '</div>' +
+
+                '<div class="st-row is-stack">' +
                   '<div>' +
-                    '<h2 class="st-sec-title">可扩展子页面架构 · Page Registry</h2>' +
-                    '<p class="st-sec-desc">所有工作台模块均通过统一注册表声明加载，支持热插拔挂载新功能子页面</p>' +
+                    '<div class="st-field-label">已注册子页面 (Page Registry)</div>' +
+                    '<div class="st-field-desc">实时同步左侧边栏与命令面板中激活的内置模块与运行时扩展</div>' +
                   '</div>' +
-                  '<span class="wb-badge wb-badge-violet wb-mono" data-role="ext-count-badge">' + pages.length + ' Registered</span>' +
-                '</div>' +
-
-                '<div data-role="demo-ext-banner">' +
-                  renderDemoExtBannerHtml(isDemoMounted) +
-                '</div>' +
-
-                '<div class="st-table-wrap">' +
-                  '<table class="st-reg-table">' +
-                    '<thead>' +
-                      '<tr>' +
-                        '<th>ID</th>' +
-                        '<th>分组 Group</th>' +
-                        '<th>页面标题 Title</th>' +
-                        '<th>快捷键</th>' +
-                        '<th>排序</th>' +
-                        '<th>状态</th>' +
-                        '<th style="text-align:right;">跳转</th>' +
-                      '</tr>' +
-                    '</thead>' +
-                    '<tbody data-role="registry-tbody">' +
-                      renderPageRegistryRowsHtml(pages, ctx) +
-                    '</tbody>' +
-                  '</table>' +
-                '</div>' +
-
-                '<div class="st-code-panel">' +
-                  '<div class="st-code-head">' +
-                    '<span>pages/my-extension.js · window.MCPRelay.registerPage() 模板</span>' +
-                    '<button type="button" class="wb-btn wb-btn-ghost wb-btn-sm" data-action="copy-template">' +
-                      '<span class="material-symbols-outlined" style="font-size:14px;">content_copy</span>' +
-                      '<span>复制模板</span>' +
-                    '</button>' +
+                  '<div class="st-table-wrap">' +
+                    '<table class="st-reg-table">' +
+                      '<thead>' +
+                        '<tr>' +
+                          '<th>ID</th>' +
+                          '<th>分组 Group</th>' +
+                          '<th>页面标题 Title</th>' +
+                          '<th>快捷键</th>' +
+                          '<th>排序</th>' +
+                          '<th>状态</th>' +
+                          '<th style="text-align:right;">跳转</th>' +
+                        '</tr>' +
+                      '</thead>' +
+                      '<tbody data-role="registry-tbody">' +
+                        renderPageRegistryRowsHtml(pages, ctx) +
+                      '</tbody>' +
+                    '</table>' +
                   '</div>' +
-                  '<pre class="st-code-pre"><code>' + renderHighlightedTemplate(ctx) + '</code></pre>' +
+                '</div>' +
+
+                '<div class="st-row is-stack">' +
+                  '<div>' +
+                    '<div class="st-field-label">自定义子页面注册模板</div>' +
+                    '<div class="st-field-desc">零编译架构下调用 <code class="wb-mono">window.MCPRelay.registerPage()</code> 即可挂载新的扩展模块</div>' +
+                  '</div>' +
+                  '<div class="st-code-panel">' +
+                    '<div class="st-code-head">' +
+                      '<span>pages/my-extension.js · window.MCPRelay.registerPage()</span>' +
+                      '<button type="button" class="wb-btn wb-btn-ghost wb-btn-sm" data-action="copy-template">' +
+                        '<span class="material-symbols-outlined" style="font-size:14px;">content_copy</span>' +
+                        '<span>复制模板</span>' +
+                      '</button>' +
+                    '</div>' +
+                    '<pre class="st-code-pre"><code>' + renderHighlightedTemplate(ctx) + '</code></pre>' +
+                  '</div>' +
                 '</div>' +
               '</section>' +
 
@@ -2449,14 +2370,27 @@
       }
 
       function applyViewMode() {
-        var viewBtns = container.querySelectorAll('[data-view-mode]');
-        for (var i = 0; i < viewBtns.length; i++) {
-          viewBtns[i].classList.toggle('is-active', viewBtns[i].getAttribute('data-view-mode') === viewMode);
+        var toggleBtn = container.querySelector('[data-action="toggle-show-all"]');
+        var labelEl = container.querySelector('[data-role="view-mode-label"]');
+        var iconEl = container.querySelector('[data-role="view-mode-icon"]');
+
+        if (toggleBtn) {
+          toggleBtn.setAttribute('aria-pressed', String(showAllSections));
         }
+        if (labelEl) {
+          labelEl.textContent = showAllSections ? '聚焦单项' : '查看全部设置';
+        }
+        if (iconEl) {
+          var nextIcon = showAllSections ? 'expand_less' : 'expand_more';
+          if (iconEl.getAttribute('data-icon') !== nextIcon) {
+            iconEl.textContent = nextIcon;
+          }
+        }
+
         var sections = container.querySelectorAll('.st-section');
         for (var j = 0; j < sections.length; j++) {
           var secId = sections[j].getAttribute('data-section');
-          sections[j].classList.toggle('is-hidden', viewMode === 'focus' && secId !== activeCategory);
+          sections[j].classList.toggle('is-hidden', !showAllSections && secId !== activeCategory);
         }
       }
 
@@ -2469,7 +2403,7 @@
         var target = container.querySelector('#settings-sec-' + norm);
         if (!target) return;
 
-        if (viewMode === 'all') {
+        if (showAllSections) {
           scrollLockUntil = Date.now() + 750;
           var currentSettings = normalizeSettings(ctx.store.getState().settings);
           var behavior = (opts.instant || currentSettings.reducedMotion) ? 'auto' : 'smooth';
@@ -2478,18 +2412,23 @@
           } catch (e) {
             target.scrollIntoView(true);
           }
-        }
 
-        if (opts.flash !== false) {
-          var allSecs = container.querySelectorAll('.st-section.is-flashing');
-          for (var i = 0; i < allSecs.length; i++) {
-            allSecs[i].classList.remove('is-flashing');
+          if (opts.flash !== false) {
+            var allSecs = container.querySelectorAll('.st-section.is-flashing');
+            for (var i = 0; i < allSecs.length; i++) {
+              allSecs[i].classList.remove('is-flashing');
+            }
+            target.classList.add('is-flashing');
+            if (flashTimer) clearTimeout(flashTimer);
+            flashTimer = setTimeout(function () {
+              target.classList.remove('is-flashing');
+            }, 950);
           }
-          target.classList.add('is-flashing');
-          if (flashTimer) clearTimeout(flashTimer);
-          flashTimer = setTimeout(function () {
-            target.classList.remove('is-flashing');
-          }, 1100);
+        } else {
+          var scrollParent = findScrollParent(container);
+          if (scrollParent && scrollParent.scrollTop > 40) {
+            scrollParent.scrollTop = 0;
+          }
         }
       }
 
@@ -2498,12 +2437,8 @@
         var curSig = getPagesSignature(curPages);
         var mountedNow = curPages.some(function (p) { return p.id === DEMO_EXT_ID; });
 
-        var navCount = container.querySelector('[data-role="nav-ext-count"]');
-        if (navCount) navCount.textContent = String(curPages.length);
-        var sumPages = container.querySelector('[data-role="sum-pages"]');
-        if (sumPages) sumPages.textContent = curPages.length + ' pages';
-        var extBadge = container.querySelector('[data-role="ext-count-badge"]');
-        if (extBadge) extBadge.textContent = curPages.length + ' Registered';
+        var extCountText = container.querySelector('[data-role="ext-count-text"]');
+        if (extCountText) extCountText.textContent = String(curPages.length);
 
         if (curSig !== lastPagesSig) {
           lastPagesSig = curSig;
@@ -2523,29 +2458,6 @@
       function syncDomWithState(nextState, nextCtx) {
         var curCtx = nextCtx || ctx;
         var ns = normalizeSettings(nextState && nextState.settings);
-        var isLive = ns.connectionMode === 'live';
-
-        // Header & General mode badges
-        var hBadge = container.querySelector('[data-role="header-mode-badge"]');
-        if (hBadge) {
-          hBadge.textContent = isLive ? 'Adapter: Live' : 'Adapter: Mock';
-          hBadge.className = 'wb-badge ' + (isLive ? 'wb-badge-emerald' : 'wb-badge-amber');
-        }
-        var gBadge = container.querySelector('[data-role="general-mode-badge"]');
-        if (gBadge) {
-          gBadge.textContent = isLive ? 'Adapter: Live' : 'Adapter: Mock';
-          gBadge.className = 'wb-badge ' + (isLive ? 'wb-badge-emerald' : 'wb-badge-amber') + ' wb-mono';
-        }
-
-        // Left summary box
-        var sumTheme = container.querySelector('[data-role="sum-theme"]');
-        if (sumTheme) sumTheme.textContent = ns.themeVariant;
-        var sumAccDot = container.querySelector('[data-role="sum-accent-dot"]');
-        if (sumAccDot) sumAccDot.style.background = ns.accentColor;
-        var sumAccHex = container.querySelector('[data-role="sum-accent-hex"]');
-        if (sumAccHex) sumAccHex.textContent = ns.accentColor;
-        var sumMode = container.querySelector('[data-role="sum-mode"]');
-        if (sumMode) sumMode.textContent = isLive ? 'Live' : 'Mock';
 
         // Theme swatches
         var themeCards = container.querySelectorAll('[data-theme-variant]');
@@ -2582,7 +2494,6 @@
           var sVal = segBtns[k].getAttribute('data-seg-val');
           var sAct = String(ns[sKey]) === String(sVal);
           segBtns[k].classList.toggle('is-active', sAct);
-          segBtns[k].classList.toggle('active', sAct);
           segBtns[k].setAttribute('aria-pressed', String(sAct));
         }
 
@@ -2621,7 +2532,7 @@
 
         // Adapter callout
         var calloutWrap = container.querySelector('[data-role="adapter-callout-wrap"]');
-        if (calloutWrap) calloutWrap.innerHTML = renderAdapterCalloutHtml(nextState, ns, ctx);
+        if (calloutWrap) calloutWrap.innerHTML = renderAdapterCalloutHtml(nextState, ns);
 
         // Ignore patterns count
         var ignoreCountEl = container.querySelector('[data-role="ignore-count"]');
@@ -2646,7 +2557,7 @@
         var rpSection = normalizeSectionParam(curCtx.routeParams && (curCtx.routeParams.section || curCtx.routeParams.tab));
         if (rpSection && rpSection !== lastRouteSection) {
           lastRouteSection = rpSection;
-          navigateToSection(rpSection, { flash: true });
+          navigateToSection(rpSection, { flash: showAllSections });
         }
       }
 
@@ -2684,18 +2595,7 @@
         // Category navigation
         var catBtn = target.closest('[data-cat]');
         if (catBtn) {
-          navigateToSection(catBtn.getAttribute('data-cat'), { flash: true });
-          return;
-        }
-
-        // View mode toggle
-        var viewBtn = target.closest('[data-view-mode]');
-        if (viewBtn) {
-          viewMode = viewBtn.getAttribute('data-view-mode') === 'focus' ? 'focus' : 'all';
-          applyViewMode();
-          if (viewMode === 'all') {
-            navigateToSection(activeCategory, { instant: true, flash: false });
-          }
+          navigateToSection(catBtn.getAttribute('data-cat'), { flash: showAllSections });
           return;
         }
 
@@ -2761,6 +2661,18 @@
         var actionBtn = target.closest('[data-action]');
         if (actionBtn) {
           var act = actionBtn.getAttribute('data-action');
+
+          if (act === 'toggle-show-all') {
+            showAllSections = !showAllSections;
+            applyViewMode();
+            if (showAllSections) {
+              navigateToSection(activeCategory, { instant: true, flash: false });
+            } else {
+              var sp = findScrollParent(container);
+              if (sp) sp.scrollTop = 0;
+            }
+            return;
+          }
 
           if (act === 'goto-add-local-agent') {
             ctx.navigate('servers', { createNew: true, preset: 'local-agent', focusAdd: true });
@@ -2978,12 +2890,12 @@
       container.addEventListener('change', onContainerChange);
       container.addEventListener('input', onContainerInput);
 
-      // Scroll-spy for sticky left category nav
+      // Scroll-spy for left category rail (active only when all sections are expanded)
       if (typeof window.IntersectionObserver === 'function') {
         var scrollRoot = findScrollParent(container);
         observer = new IntersectionObserver(
           function (entries) {
-            if (viewMode !== 'all' || Date.now() < scrollLockUntil) return;
+            if (!showAllSections || Date.now() < scrollLockUntil) return;
             var best = null;
             for (var i = 0; i < entries.length; i++) {
               if (entries[i].isIntersecting) {
@@ -3023,13 +2935,7 @@
       activeController = controller;
       container._settingsController = controller;
 
-      // Handle initial ctx.routeParams (supports both { section: 'extensions' } and { tab: 'extensions' })
-      var initialSection = normalizeSectionParam(ctx.routeParams && (ctx.routeParams.section || ctx.routeParams.tab));
-      if (initialSection) {
-        requestAnimationFrame(function () {
-          navigateToSection(initialSection, { flash: true });
-        });
-      }
+      applyViewMode();
 
       return function cleanup() {
         container.removeEventListener('click', onContainerClick);

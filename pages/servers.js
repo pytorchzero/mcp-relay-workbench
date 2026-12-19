@@ -52,6 +52,14 @@
 
   var ENV_OPTIONS = ['PROD', 'STAGING', 'DEV', 'CUSTOM'];
 
+  var SUB_TABS = [
+    { id: 'ssh', label: '基础与 SSH' },
+    { id: 'gateway', label: '网关与令牌' },
+    { id: 'bootstrap', label: '节点初始化 Bootstrap' },
+    { id: 'diagnostics', label: '连接诊断' },
+    { id: 'mcps', label: '已部署 MCP' }
+  ];
+
   var PROCESS_MANAGERS = [
     { value: 'systemd', label: 'systemd (Linux 服务推荐)' },
     { value: 'pm2', label: 'PM2 (Node 进程托管)' },
@@ -77,9 +85,9 @@
     tcp: '检查远端防火墙/安全组是否放行网关端口，并确认 Host 与端口正确；本地联调请确认协议为 http 且 agent/server.mjs 已启动。',
     ssh: '核对 SSH 端口、用户名与密钥/密码凭据；若需跳板机中转，请展开并启用 Bastion 配置，或检查本地 SSH Bridge 服务。',
     auth: '确认 Bearer Token 与远端 MCP_RELAY_TOKEN 完全一致；浏览器直连 Live 模式时请确认远端已开启 CORS 允许来源。',
-    runtime: '远端缺少必要运行时（建议 Node.js >= 18、Python 3.10+ 或 uv），可在目标机安装或修正部署环境中的可执行路径。',
+    runtime: '远端缺少必要运行时（建议 Node.js >= 18、Python 3.10+ 或 uv），可在目标机安装或修正「网关与令牌」中的部署可执行路径。',
     storage: '确认 deployRoot 目录存在且运行用户具备读写权限，建议至少预留 2 GB 可用磁盘空间。',
-    daemon: '该节点尚未运行 mcp-relay-agent 或桥接模块异常，请使用上方「远程节点初始化」脚本完成安装/重启后重新检测。'
+    daemon: '该节点尚未运行 mcp-relay-agent 或桥接模块异常，请切换至「节点初始化 Bootstrap」标签页执行脚本后重新检测。'
   };
 
   var PRESET_TEMPLATES = [
@@ -414,7 +422,7 @@
       case 'ready':
         return { label: 'Agent Ready', short: 'Ready', badge: 'wb-badge-emerald', tone: 'emerald', dot: 'emerald' };
       case 'bare':
-        return { label: '未初始化 Bare', short: 'Bare', badge: 'wb-badge-amber', tone: 'amber', dot: 'amber' };
+        return { label: '未初始化', short: 'Bare', badge: 'wb-badge-amber', tone: 'amber', dot: 'amber' };
       case 'degraded':
         return { label: '告警', short: '告警', badge: 'wb-badge-amber', tone: 'amber', dot: 'amber' };
       case 'offline':
@@ -423,22 +431,12 @@
     }
   }
 
-  function getEnvClass(env) {
-    switch (String(env || '').toUpperCase()) {
-      case 'PROD':
-        return 'srv-env-prod';
-      case 'STAGING':
-        return 'srv-env-staging';
-      case 'DEV':
-        return 'srv-env-dev';
-      default:
-        return 'srv-env-custom';
-    }
-  }
-
   function getLatencyClass(latencyMs, agentState) {
     if (agentState === 'offline' || latencyMs == null || isNaN(Number(latencyMs))) {
       return 'srv-lat-offline';
+    }
+    if (agentState === 'bare') {
+      return 'srv-lat-muted';
     }
     var ms = Number(latencyMs);
     if (ms <= 80) return 'srv-lat-fast';
@@ -449,7 +447,7 @@
   function summarizePrivateKey(keyText) {
     var trimmed = String(keyText || '').trim();
     if (!trimmed) {
-      return { empty: true, label: '未配置私钥', type: 'None', lines: 0, bytes: 0 };
+      return { empty: true, label: '未配置私钥', type: 'None', fingerprint: '', lines: 0, bytes: 0 };
     }
     var type = 'PEM Key';
     if (/OPENSSH PRIVATE KEY/i.test(trimmed)) type = 'OpenSSH Key';
@@ -458,7 +456,6 @@
     else if (/ED25519/i.test(trimmed)) type = 'Ed25519 Key';
     var lines = trimmed.split(/\r?\n/).length;
     var bytes = trimmed.length;
-    // Quick deterministic visual fingerprint snippet (non-secret display helper)
     var hash = 2166136261;
     for (var i = 0; i < trimmed.length; i++) {
       hash ^= trimmed.charCodeAt(i);
@@ -498,7 +495,6 @@
     var h = String(host || '').trim();
     if (!h || h.length > 253) return false;
     if (/\s/.test(h)) return false;
-    // Allow IPv4, bracketed IPv6, localhost, or standard domain/hostname
     if (/^\[?[0-9a-fA-F:]+\]?$/.test(h) && h.indexOf(':') !== -1) return true;
     if (/^(\d{1,3}\.){3}\d{1,3}$/.test(h)) {
       var parts = h.split('.');
@@ -571,7 +567,7 @@
         latencyMs: 0,
         detail: byStep.tcp || '前置参数存在错误，已中止发起网络探测',
         remediation: byStep.tcp
-          ? '请在「基础信息与 SSH 连接认证」和「MCP 统一网关与令牌」中填写合法的 Host IP/域名及 1–65535 网关端口。'
+          ? '请在「基础与 SSH」和「网关与令牌」中填写合法的 Host IP/域名及 1–65535 网关端口。'
           : '修复下方校验失败的字段后重新点击「测试连接」。'
       },
       {
@@ -591,7 +587,7 @@
         latencyMs: 0,
         detail: byStep.auth || '等待前置连通性通过后校验令牌',
         remediation: byStep.auth
-          ? '请点击「随机生成 Token」或粘贴远端 mcp-relay-agent 配置的 Bearer Token。'
+          ? '请在「网关与令牌」点击「随机生成 Token」或粘贴远端 mcp-relay-agent 配置的 Bearer Token。'
           : ''
       },
       {
@@ -702,7 +698,7 @@
     };
   }
 
-  // ---------------- Scoped Styles ----------------
+  // ---------------- Scoped Styles (Stitch v2 Minimalist Dark Workbench) ----------------
 
   function injectStyles() {
     if (document.getElementById(STYLE_ID)) return;
@@ -711,34 +707,31 @@
     style.textContent = [
       '.srv-page {',
       '  display: flex;',
-      '  gap: var(--gap, 16px);',
+      '  gap: 36px;',
       '  align-items: flex-start;',
       '  width: 100%;',
-      '  min-height: calc(100vh - 148px);',
+      '  min-height: calc(100vh - 156px);',
       '  color: var(--text-primary, #F1F5F9);',
       '  font-family: var(--font-body, Inter, sans-serif);',
       '}',
-      '/* Left Panel: Independent Servers List */',
+      '/* Left Panel: Airy 280px Server List */',
       '.srv-master {',
-      '  width: 320px;',
-      '  flex: 0 0 320px;',
+      '  width: 280px;',
+      '  flex: 0 0 280px;',
       '  position: sticky;',
       '  top: 0;',
-      '  max-height: calc(100vh - 140px);',
+      '  max-height: calc(100vh - 148px);',
       '  display: flex;',
       '  flex-direction: column;',
-      '  background: var(--bg-card, #171A23);',
-      '  border: 1px solid var(--border-default, rgba(255,255,255,0.08));',
-      '  border-radius: var(--radius-lg, 8px);',
-      '  overflow: hidden;',
+      '  padding-right: 24px;',
+      '  border-right: 1px solid var(--border-default, rgba(255,255,255,0.07));',
       '}',
       '.srv-master-head {',
-      '  padding: 12px;',
-      '  border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.05));',
       '  display: flex;',
       '  flex-direction: column;',
-      '  gap: 10px;',
-      '  background: var(--bg-chrome, #0B0D12);',
+      '  gap: 12px;',
+      '  padding-bottom: 14px;',
+      '  border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.05));',
       '}',
       '.srv-search-wrap {',
       '  position: relative;',
@@ -747,25 +740,27 @@
       '}',
       '.srv-search-wrap .material-symbols-outlined {',
       '  position: absolute;',
-      '  left: 9px;',
+      '  left: 11px;',
       '  font-size: 16px;',
       '  color: var(--text-muted, #64748B);',
       '  pointer-events: none;',
       '}',
       '.srv-search-input {',
       '  width: 100%;',
-      '  padding: 7px 28px 7px 31px;',
+      '  height: 36px;',
+      '  padding: 0 28px 0 34px;',
       '  font-size: 12.5px;',
-      '  border-radius: var(--radius-md, 6px);',
-      '  background: var(--bg-inset, #080A0E);',
-      '  border: 1px solid var(--border-default, rgba(255,255,255,0.08));',
+      '  border-radius: 8px;',
+      '  background: var(--bg-inset, #080A0F);',
+      '  border: 1px solid var(--border-default, rgba(255,255,255,0.07));',
       '  color: var(--text-primary, #F1F5F9);',
       '  outline: none;',
       '  transition: border-color 140ms ease, box-shadow 140ms ease;',
       '}',
+      '.srv-search-input::placeholder { color: var(--text-muted, #64748B); }',
       '.srv-search-input:focus {',
       '  border-color: var(--border-accent, rgba(34,211,238,0.45));',
-      '  box-shadow: 0 0 0 2px var(--accent-soft, rgba(34,211,238,0.14));',
+      '  box-shadow: 0 0 0 2px var(--accent-soft, rgba(34,211,238,0.12));',
       '}',
       '.srv-search-clear {',
       '  position: absolute;',
@@ -783,39 +778,33 @@
       '.srv-env-pills {',
       '  display: flex;',
       '  align-items: center;',
-      '  gap: 5px;',
+      '  gap: 4px;',
       '  flex-wrap: wrap;',
       '}',
       '.srv-env-pill {',
-      '  padding: 3px 9px;',
-      '  border-radius: var(--radius-sm, 5px);',
-      '  font-size: 11px;',
+      '  padding: 4px 10px;',
+      '  border-radius: 6px;',
+      '  font-size: 11.5px;',
       '  font-weight: 500;',
       '  font-family: var(--font-mono, monospace);',
-      '  background: var(--bg-card, #171A23);',
-      '  color: var(--text-secondary, #94A3B8);',
-      '  border: 1px solid var(--border-default, rgba(255,255,255,0.08));',
+      '  background: transparent;',
+      '  color: var(--text-muted, #64748B);',
+      '  border: 1px solid transparent;',
       '  cursor: pointer;',
-      '  transition: all 140ms ease;',
+      '  transition: color 140ms ease, background 140ms ease, border-color 140ms ease;',
       '}',
-      '.srv-env-pill:hover { color: var(--text-primary, #F1F5F9); background: var(--bg-elevated, #1F2430); }',
+      '.srv-env-pill:hover { color: var(--text-primary, #F1F5F9); background: rgba(255,255,255,0.03); }',
       '.srv-env-pill.is-active {',
       '  background: var(--accent-soft, rgba(34,211,238,0.12));',
       '  color: var(--accent, #22D3EE);',
-      '  border-color: var(--border-accent, rgba(34,211,238,0.38));',
-      '}',
-      '.srv-master-meta {',
-      '  display: flex;',
-      '  align-items: center;',
-      '  justify-content: space-between;',
-      '  font-size: 11px;',
-      '  color: var(--text-muted, #64748B);',
-      '  font-family: var(--font-mono, monospace);',
+      '  border-color: var(--border-accent, rgba(34,211,238,0.35));',
       '}',
       '.srv-batch-bar {',
-      '  padding: 8px 12px;',
-      '  background: var(--accent-soft, rgba(34,211,238,0.1));',
-      '  border-bottom: 1px solid var(--border-accent, rgba(34,211,238,0.3));',
+      '  margin-top: 12px;',
+      '  padding: 10px 12px;',
+      '  border-radius: 8px;',
+      '  background: var(--accent-soft, rgba(34,211,238,0.09));',
+      '  border: 1px solid var(--border-accent, rgba(34,211,238,0.28));',
       '  font-size: 11.5px;',
       '  color: var(--accent, #22D3EE);',
       '  display: flex;',
@@ -825,19 +814,21 @@
       '.srv-list-body {',
       '  flex: 1;',
       '  overflow-y: auto;',
-      '  padding: 10px;',
+      '  padding: 14px 0 8px;',
       '  display: flex;',
       '  flex-direction: column;',
-      '  gap: 8px;',
+      '  gap: 6px;',
       '}',
+      '/* Calm 2-Line Server Row */',
       '.srv-item {',
+      '  position: relative;',
+      '  overflow: hidden;',
       '  width: 100%;',
       '  text-align: left;',
-      '  padding: 11px 12px;',
-      '  border-radius: var(--radius-md, 6px);',
-      '  background: var(--bg-inset, #080A0E);',
-      '  border: 1px solid var(--border-subtle, rgba(255,255,255,0.06));',
-      '  border-left: 3px solid transparent;',
+      '  padding: 14px 16px;',
+      '  border-radius: 10px;',
+      '  background: transparent;',
+      '  border: 1px solid transparent;',
       '  cursor: pointer;',
       '  transition: background 140ms ease, border-color 140ms ease;',
       '  display: flex;',
@@ -846,30 +837,46 @@
       '  color: inherit;',
       '}',
       '.srv-item:hover {',
-      '  background: var(--bg-elevated, #1F2430);',
-      '  border-color: var(--border-default, rgba(255,255,255,0.1));',
-      '  border-left-color: var(--border-accent, rgba(34,211,238,0.35));',
+      '  background: rgba(255,255,255,0.03);',
       '}',
       '.srv-item.is-selected {',
-      '  background: var(--bg-elevated, #1F2430);',
-      '  border-color: var(--border-default, rgba(255,255,255,0.12));',
-      '  border-left: 3px solid var(--accent, #22D3EE);',
+      '  background: var(--bg-elevated, #1D2130);',
+      '  border-color: var(--border-default, rgba(255,255,255,0.08));',
       '}',
-      '.srv-item-top {',
+      '.srv-item.is-selected::before {',
+      '  content: "";',
+      '  position: absolute;',
+      '  left: 0;',
+      '  top: 0;',
+      '  bottom: 0;',
+      '  width: 2px;',
+      '  background: var(--accent, #22D3EE);',
+      '}',
+      '.srv-item-line1 {',
       '  display: flex;',
       '  align-items: center;',
       '  justify-content: space-between;',
       '  gap: 8px;',
       '}',
-      '.srv-item-name-row {',
+      '.srv-item-ident {',
       '  display: flex;',
       '  align-items: center;',
-      '  gap: 5px;',
+      '  gap: 9px;',
       '  min-width: 0;',
       '}',
+      '.srv-status-dot {',
+      '  width: 7px;',
+      '  height: 7px;',
+      '  border-radius: 9999px;',
+      '  flex-shrink: 0;',
+      '}',
+      '.srv-status-dot.is-emerald { background: var(--emerald, #10B981); }',
+      '.srv-status-dot.is-amber { background: var(--amber, #F59E0B); }',
+      '.srv-status-dot.is-rose { background: var(--rose, #F43F5E); }',
+      '.srv-status-dot.is-cyan { background: var(--accent, #22D3EE); box-shadow: 0 0 0 3px var(--accent-soft, rgba(34,211,238,0.18)); }',
       '.srv-item-name {',
       '  font-family: var(--font-display, Geist, sans-serif);',
-      '  font-weight: 600;',
+      '  font-weight: 550;',
       '  font-size: 13.5px;',
       '  color: var(--text-primary, #F1F5F9);',
       '  white-space: nowrap;',
@@ -878,7 +885,8 @@
       '}',
       '.srv-star {',
       '  color: var(--amber, #F59E0B);',
-      '  font-size: 14px !important;',
+      '  font-size: 13px !important;',
+      '  opacity: 0.85;',
       '  flex-shrink: 0;',
       '}',
       '.srv-dirty-dot {',
@@ -888,207 +896,231 @@
       '  background: var(--amber, #F59E0B);',
       '  flex-shrink: 0;',
       '}',
-      '.srv-item-tags {',
-      '  display: flex;',
-      '  align-items: center;',
-      '  gap: 5px;',
-      '  flex-wrap: wrap;',
-      '}',
-      '.srv-env-tag {',
-      '  font-family: var(--font-mono, monospace);',
-      '  font-size: 10px;',
-      '  font-weight: 600;',
-      '  padding: 1px 6px;',
-      '  border-radius: 4px;',
-      '  letter-spacing: 0.02em;',
-      '}',
-      '.srv-env-prod { background: var(--rose-soft, rgba(244,63,94,0.14)); color: var(--rose, #F43F5E); border: 1px solid rgba(244,63,94,0.28); }',
-      '.srv-env-staging { background: var(--amber-soft, rgba(245,158,11,0.14)); color: var(--amber, #F59E0B); border: 1px solid rgba(245,158,11,0.28); }',
-      '.srv-env-dev { background: var(--violet-soft, rgba(167,139,250,0.14)); color: var(--violet, #A78BFA); border: 1px solid rgba(167,139,250,0.28); }',
-      '.srv-env-custom { background: var(--accent-soft, rgba(34,211,238,0.12)); color: var(--accent, #22D3EE); border: 1px solid var(--border-accent, rgba(34,211,238,0.3)); }',
-      '.srv-item-meta {',
-      '  display: flex;',
-      '  align-items: center;',
-      '  justify-content: space-between;',
-      '  gap: 8px;',
+      '.srv-item-latency {',
       '  font-family: var(--font-mono, monospace);',
       '  font-size: 11.5px;',
       '  font-variant-numeric: tabular-nums;',
-      '  color: var(--text-secondary, #94A3B8);',
+      '  flex-shrink: 0;',
+      '}',
+      '.srv-lat-fast { color: rgba(16, 185, 129, 0.85); }',
+      '.srv-lat-mid { color: rgba(245, 158, 11, 0.88); }',
+      '.srv-lat-slow { color: rgba(244, 63, 94, 0.88); }',
+      '.srv-lat-muted { color: var(--text-muted, #64748B); }',
+      '.srv-lat-offline { color: rgba(244, 63, 94, 0.72); }',
+      '.srv-item-line2 {',
+      '  padding-left: 16px;',
+      '  display: flex;',
+      '  align-items: center;',
+      '  gap: 6px;',
+      '  font-family: var(--font-mono, monospace);',
+      '  font-size: 11.5px;',
+      '  font-variant-numeric: tabular-nums;',
+      '  color: var(--text-muted, #64748B);',
+      '  min-width: 0;',
       '}',
       '.srv-item-host {',
       '  white-space: nowrap;',
       '  overflow: hidden;',
       '  text-overflow: ellipsis;',
       '}',
-      '.srv-item-stats {',
-      '  display: flex;',
-      '  align-items: center;',
-      '  gap: 6px;',
-      '  flex-shrink: 0;',
-      '}',
-      '.srv-lat-fast { color: var(--emerald, #10B981); }',
-      '.srv-lat-mid { color: var(--amber, #F59E0B); }',
-      '.srv-lat-slow { color: var(--rose, #F43F5E); }',
-      '.srv-lat-offline { color: var(--text-muted, #64748B); }',
-      '.srv-master-foot {',
-      '  padding: 10px 12px;',
-      '  border-top: 1px solid var(--border-subtle, rgba(255,255,255,0.06));',
-      '  background: var(--bg-chrome, #0B0D12);',
-      '}',
-      '.srv-add-quick-btn {',
-      '  width: 100%;',
-      '  justify-content: center;',
-      '  border-style: dashed !important;',
-      '}',
-      '/* Right Panel: Selected Server Detail Workspace */',
+      '.srv-item-bare-label { color: rgba(245, 158, 11, 0.88); }',
+      '.srv-sep { opacity: 0.5; flex-shrink: 0; }',
+      '/* Right Panel: Focused Single-Tab Detail Workspace (max 860px) */',
       '.srv-detail {',
       '  flex: 1;',
       '  min-width: 0;',
-      '  container-type: inline-size;',
+      '  max-width: 860px;',
       '  display: flex;',
       '  flex-direction: column;',
-      '  gap: var(--gap, 16px);',
       '}',
+      '.srv-workspace {',
+      '  display: flex;',
+      '  flex-direction: column;',
+      '  gap: 24px;',
+      '  width: 100%;',
+      '}',
+      '/* Calm Node Header */',
       '.srv-node-header {',
       '  display: flex;',
-      '  flex-wrap: wrap;',
-      '  align-items: center;',
-      '  justify-content: space-between;',
-      '  gap: 12px;',
-      '  padding: 14px 16px;',
-      '  background: var(--bg-card, #171A23);',
-      '  border: 1px solid var(--border-default, rgba(255,255,255,0.08));',
-      '  border-radius: var(--radius-lg, 8px);',
-      '}',
-      '.srv-node-title-group {',
-      '  display: flex;',
       '  flex-direction: column;',
-      '  gap: 5px;',
-      '  min-width: 0;',
+      '  gap: 16px;',
       '}',
-      '.srv-node-title-row {',
+      '.srv-node-row1 {',
       '  display: flex;',
       '  align-items: center;',
       '  flex-wrap: wrap;',
-      '  gap: 8px;',
+      '  gap: 12px;',
       '}',
       '.srv-node-name {',
       '  margin: 0;',
       '  font-family: var(--font-display, Geist, sans-serif);',
-      '  font-size: 19px;',
-      '  font-weight: 700;',
-      '  letter-spacing: -0.015em;',
+      '  font-size: 22px;',
+      '  font-weight: 600;',
+      '  letter-spacing: -0.02em;',
+      '  line-height: 1.25;',
       '  color: var(--text-primary, #F1F5F9);',
       '}',
-      '.srv-node-sub {',
-      '  display: flex;',
+      '.srv-node-meta {',
+      '  display: inline-flex;',
       '  align-items: center;',
       '  flex-wrap: wrap;',
       '  gap: 8px;',
       '  font-family: var(--font-mono, monospace);',
-      '  font-size: 11.5px;',
-      '  color: var(--text-secondary, #94A3B8);',
+      '  font-size: 12px;',
+      '  color: var(--text-muted, #64748B);',
       '}',
-      '.srv-sep { color: var(--text-muted, #64748B); }',
       '.srv-node-actions {',
       '  display: flex;',
       '  align-items: center;',
       '  flex-wrap: wrap;',
       '  gap: 8px;',
       '}',
-      '/* Dirty State Banner */',
-      '.srv-dirty-bar {',
+      '.srv-action-divider {',
+      '  width: 1px;',
+      '  height: 18px;',
+      '  background: var(--border-default, rgba(255,255,255,0.08));',
+      '  margin: 0 4px;',
+      '}',
+      '.srv-act-delete {',
+      '  color: rgba(244, 63, 94, 0.82) !important;',
+      '}',
+      '.srv-act-delete:hover:not(:disabled) {',
+      '  color: var(--rose, #F43F5E) !important;',
+      '  background: var(--rose-soft, rgba(244,63,94,0.12)) !important;',
+      '  border-color: rgba(244,63,94,0.24) !important;',
+      '}',
+      '.srv-act-test {',
+      '  background: var(--bg-card, #151822) !important;',
+      '  border-color: var(--border-default, rgba(255,255,255,0.09)) !important;',
+      '  color: var(--text-primary, #F1F5F9) !important;',
+      '}',
+      '.srv-act-test:hover:not(:disabled) {',
+      '  background: var(--bg-elevated, #1D2130) !important;',
+      '  border-color: var(--border-strong, rgba(255,255,255,0.16)) !important;',
+      '}',
+      '.srv-act-bootstrap {',
+      '  background: var(--accent-soft, rgba(34,211,238,0.12)) !important;',
+      '  border-color: var(--border-accent, rgba(34,211,238,0.34)) !important;',
+      '  color: var(--accent, #22D3EE) !important;',
+      '}',
+      '.srv-act-bootstrap:hover:not(:disabled) {',
+      '  background: rgba(34,211,238,0.18) !important;',
+      '  border-color: var(--accent, #22D3EE) !important;',
+      '}',
+      '/* Sleek Horizontal Underline Sub-Tab Bar */',
+      '.srv-subtabs {',
       '  display: flex;',
       '  align-items: center;',
-      '  justify-content: space-between;',
-      '  flex-wrap: wrap;',
-      '  gap: 10px;',
-      '  padding: 10px 14px;',
-      '  border-radius: var(--radius-md, 6px);',
-      '  background: var(--amber-soft, rgba(245,158,11,0.12));',
-      '  border: 1px solid rgba(245,158,11,0.35);',
-      '  font-size: 12.5px;',
-      '  color: var(--text-primary, #F1F5F9);',
+      '  gap: 24px;',
+      '  border-bottom: 1px solid var(--border-default, rgba(255,255,255,0.07));',
+      '  overflow-x: auto;',
+      '  scrollbar-width: none;',
       '}',
-      '.srv-dirty-bar.is-hidden { display: none; }',
-      '.srv-dirty-bar-msg {',
-      '  display: flex;',
-      '  align-items: center;',
-      '  gap: 8px;',
-      '}',
-      '.srv-dirty-bar-msg .material-symbols-outlined { color: var(--amber, #F59E0B); font-size: 18px; }',
-      '/* Two Column Grids */',
-      '.srv-grid-2 {',
-      '  display: grid;',
-      '  grid-template-columns: repeat(2, minmax(0, 1fr));',
-      '  gap: var(--gap, 16px);',
-      '  align-items: start;',
-      '}',
-      '@container (max-width: 820px) {',
-      '  .srv-grid-2 { grid-template-columns: 1fr; }',
-      '}',
-      '@media (max-width: 1260px) {',
-      '  .srv-grid-2 { grid-template-columns: 1fr; }',
-      '}',
-      '@media (max-width: 1020px) {',
-      '  .srv-page { flex-direction: column; }',
-      '  .srv-master { width: 100%; flex: none; position: static; max-height: 320px; }',
-      '}',
-      '/* Cards & Forms */',
-      '.srv-card {',
-      '  background: var(--bg-card, #171A23);',
-      '  border: 1px solid var(--border-default, rgba(255,255,255,0.08));',
-      '  border-radius: var(--radius-lg, 8px);',
-      '  overflow: hidden;',
-      '  transition: border-color 180ms ease, box-shadow 180ms ease;',
-      '}',
-      '.srv-card.is-highlighted {',
-      '  border-color: var(--accent, #22D3EE);',
-      '  box-shadow: 0 0 0 2px var(--accent-soft, rgba(34,211,238,0.22));',
-      '}',
-      '.srv-card-head {',
-      '  display: flex;',
-      '  align-items: center;',
-      '  justify-content: space-between;',
-      '  flex-wrap: wrap;',
-      '  gap: 10px;',
-      '  padding: 12px 16px;',
-      '  border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.06));',
-      '}',
-      '.srv-card-title {',
-      '  display: flex;',
-      '  align-items: center;',
-      '  gap: 8px;',
-      '  font-family: var(--font-display, Geist, sans-serif);',
+      '.srv-subtabs::-webkit-scrollbar { display: none; }',
+      '.srv-subtab {',
+      '  position: relative;',
+      '  padding: 6px 2px 12px;',
+      '  margin-bottom: -1px;',
+      '  border: none;',
+      '  border-bottom: 2px solid transparent;',
+      '  background: transparent;',
+      '  color: var(--text-secondary, #94A3B8);',
       '  font-size: 13.5px;',
-      '  font-weight: 600;',
-      '  color: var(--text-primary, #F1F5F9);',
-      '  margin: 0;',
+      '  font-weight: 500;',
+      '  white-space: nowrap;',
+      '  cursor: pointer;',
+      '  display: inline-flex;',
+      '  align-items: center;',
+      '  gap: 7px;',
+      '  transition: color 140ms ease, border-color 140ms ease;',
       '}',
-      '.srv-card-title .material-symbols-outlined {',
-      '  font-size: 18px;',
+      '.srv-subtab:hover { color: var(--text-primary, #F1F5F9); }',
+      '.srv-subtab.is-active {',
       '  color: var(--accent, #22D3EE);',
+      '  border-bottom-color: var(--accent, #22D3EE);',
       '}',
-      '.srv-card-body {',
-      '  padding: var(--card-pad, 16px);',
+      '.srv-tab-dot {',
+      '  width: 6px;',
+      '  height: 6px;',
+      '  border-radius: 9999px;',
+      '  flex-shrink: 0;',
+      '}',
+      '.srv-tab-dot.is-emerald { background: var(--emerald, #10B981); }',
+      '.srv-tab-dot.is-amber { background: var(--amber, #F59E0B); }',
+      '.srv-tab-dot.is-rose { background: var(--rose, #F43F5E); }',
+      '.srv-tab-dot.is-cyan { background: var(--accent, #22D3EE); }',
+      '.srv-tab-dot.is-muted { background: var(--text-muted, #64748B); opacity: 0.65; }',
+      '.srv-tab-count {',
+      '  font-family: var(--font-mono, monospace);',
+      '  font-size: 11px;',
+      '  color: var(--text-muted, #64748B);',
+      '  padding: 1px 6px;',
+      '  border-radius: 9999px;',
+      '  background: rgba(255,255,255,0.04);',
+      '}',
+      '.srv-subtab.is-active .srv-tab-count {',
+      '  color: var(--accent, #22D3EE);',
+      '  background: var(--accent-soft, rgba(34,211,238,0.12));',
+      '}',
+      '/* Focused Single-Column Content Card */',
+      '.srv-panel-card {',
+      '  background: var(--bg-card, #151822);',
+      '  border: 1px solid var(--border-default, rgba(255,255,255,0.07));',
+      '  border-radius: 12px;',
+      '  padding: 28px;',
       '  display: flex;',
       '  flex-direction: column;',
-      '  gap: 13px;',
+      '  gap: 20px;',
+      '  transition: border-color 180ms ease, box-shadow 180ms ease;',
       '}',
-      '.srv-card-foot {',
-      '  padding: 11px 16px;',
-      '  border-top: 1px solid var(--border-subtle, rgba(255,255,255,0.06));',
-      '  background: var(--bg-chrome, #0B0D12);',
+      '.srv-panel-card.is-highlighted {',
+      '  border-color: var(--accent, #22D3EE);',
+      '  box-shadow: 0 0 0 2px var(--accent-soft, rgba(34,211,238,0.2));',
+      '}',
+      '.srv-panel-head {',
       '  display: flex;',
       '  align-items: center;',
       '  justify-content: space-between;',
       '  flex-wrap: wrap;',
-      '  gap: 10px;',
+      '  gap: 12px;',
       '}',
+      '.srv-panel-title {',
+      '  margin: 0;',
+      '  font-family: var(--font-display, Geist, sans-serif);',
+      '  font-size: 15px;',
+      '  font-weight: 600;',
+      '  color: var(--text-primary, #F1F5F9);',
+      '  display: inline-flex;',
+      '  align-items: center;',
+      '  gap: 8px;',
+      '}',
+      '.srv-panel-head-right {',
+      '  display: flex;',
+      '  align-items: center;',
+      '  flex-wrap: wrap;',
+      '  gap: 12px;',
+      '  font-family: var(--font-mono, monospace);',
+      '  font-size: 11.5px;',
+      '  color: var(--text-muted, #64748B);',
+      '}',
+      '/* Airy Form Controls inside Panel Card */',
+      '.srv-panel-card .wb-input,',
+      '.srv-panel-card .wb-select {',
+      '  height: 40px;',
+      '  padding: 0 14px;',
+      '  border-radius: 8px;',
+      '  font-size: 13px;',
+      '}',
+      '.srv-panel-card .wb-select { padding-right: 32px; }',
+      '.srv-panel-card .wb-textarea {',
+      '  padding: 11px 14px;',
+      '  border-radius: 8px;',
+      '  font-size: 12.5px;',
+      '}',
+      '.srv-panel-card .srv-form-row { gap: 20px; }',
       '.srv-form-row {',
       '  display: grid;',
-      '  gap: 10px;',
+      '  gap: 14px;',
       '}',
       '.srv-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }',
       '.srv-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }',
@@ -1097,77 +1129,80 @@
       '.srv-field {',
       '  display: flex;',
       '  flex-direction: column;',
-      '  gap: 5px;',
+      '  gap: 8px;',
       '  min-width: 0;',
       '}',
       '.srv-label-row {',
       '  display: flex;',
       '  align-items: center;',
       '  justify-content: space-between;',
-      '  gap: 8px;',
+      '  gap: 10px;',
+      '  flex-wrap: wrap;',
       '}',
       '.srv-label {',
-      '  font-size: 11.5px;',
+      '  font-size: 12px;',
       '  font-weight: 500;',
       '  color: var(--text-secondary, #94A3B8);',
       '}',
       '.srv-hint {',
-      '  font-size: 11px;',
+      '  font-size: 11.5px;',
       '  color: var(--text-muted, #64748B);',
       '}',
       '.srv-divider {',
       '  height: 1px;',
       '  background: var(--border-subtle, rgba(255,255,255,0.06));',
-      '  margin: 2px 0;',
+      '  margin: 4px 0;',
       '}',
       '.srv-subsection-title {',
-      '  font-size: 11.5px;',
+      '  font-size: 12px;',
       '  font-weight: 600;',
-      '  letter-spacing: 0.02em;',
+      '  letter-spacing: 0.01em;',
       '  color: var(--text-secondary, #94A3B8);',
       '  display: flex;',
       '  align-items: center;',
-      '  gap: 6px;',
+      '  gap: 7px;',
       '}',
-      '.srv-subsection-title .material-symbols-outlined { font-size: 15px; color: var(--accent, #22D3EE); }',
-      '/* Segmented Control */',
+      '.srv-subsection-title .material-symbols-outlined { font-size: 16px; color: var(--accent, #22D3EE); }',
+      '/* Sleek Segmented Control (40px height inside panel card) */',
       '.srv-segmented {',
       '  display: grid;',
       '  grid-auto-flow: column;',
       '  grid-auto-columns: 1fr;',
-      '  padding: 2px;',
-      '  border-radius: var(--radius-md, 6px);',
-      '  background: var(--bg-inset, #080A0E);',
-      '  border: 1px solid var(--border-default, rgba(255,255,255,0.08));',
-      '  gap: 2px;',
+      '  padding: 3px;',
+      '  border-radius: 8px;',
+      '  background: var(--bg-inset, #080A0F);',
+      '  border: 1px solid var(--border-default, rgba(255,255,255,0.07));',
+      '  gap: 3px;',
       '}',
+      '.srv-panel-card .srv-segmented { height: 40px; }',
       '.srv-seg-btn {',
       '  border: 1px solid transparent;',
       '  background: transparent;',
       '  color: var(--text-secondary, #94A3B8);',
-      '  font-size: 12px;',
+      '  font-size: 12.5px;',
       '  font-weight: 500;',
-      '  padding: 5px 8px;',
-      '  border-radius: 4px;',
+      '  padding: 6px 10px;',
+      '  border-radius: 6px;',
       '  cursor: pointer;',
       '  transition: all 140ms ease;',
       '  display: inline-flex;',
       '  align-items: center;',
       '  justify-content: center;',
-      '  gap: 5px;',
+      '  gap: 6px;',
       '}',
       '.srv-seg-btn:hover { color: var(--text-primary, #F1F5F9); }',
       '.srv-seg-btn.is-active {',
-      '  background: var(--bg-elevated, #1F2430);',
+      '  background: var(--bg-elevated, #1D2130);',
       '  color: var(--accent, #22D3EE);',
-      '  border-color: var(--border-accent, rgba(34,211,238,0.32));',
+      '  border-color: var(--border-default, rgba(255,255,255,0.08));',
       '}',
       '/* Secret / Key Input Group */',
       '.srv-input-group {',
       '  display: flex;',
       '  align-items: center;',
-      '  gap: 6px;',
+      '  gap: 8px;',
       '}',
+      '.srv-panel-card .srv-input-group .wb-btn { height: 40px; padding: 0 14px; border-radius: 8px; }',
       '.srv-secret-wrap {',
       '  position: relative;',
       '  flex: 1;',
@@ -1177,58 +1212,59 @@
       '}',
       '.srv-secret-wrap .wb-input {',
       '  width: 100%;',
-      '  padding-right: 32px;',
+      '  padding-right: 38px;',
       '}',
       '.srv-eye-btn {',
       '  position: absolute;',
-      '  right: 6px;',
+      '  right: 8px;',
       '  background: transparent;',
       '  border: none;',
       '  color: var(--text-muted, #64748B);',
       '  cursor: pointer;',
-      '  padding: 3px;',
+      '  padding: 4px;',
       '  display: inline-flex;',
       '  align-items: center;',
-      '  border-radius: 4px;',
+      '  border-radius: 5px;',
       '}',
-      '.srv-eye-btn:hover { color: var(--text-primary, #F1F5F9); background: var(--bg-elevated, #1F2430); }',
+      '.srv-eye-btn:hover { color: var(--text-primary, #F1F5F9); background: var(--bg-elevated, #1D2130); }',
       '.srv-key-masked-box {',
-      '  padding: 10px 12px;',
-      '  border-radius: var(--radius-md, 6px);',
-      '  background: var(--bg-inset, #080A0E);',
-      '  border: 1px solid var(--border-default, rgba(255,255,255,0.08));',
+      '  min-height: 40px;',
+      '  padding: 8px 14px;',
+      '  border-radius: 8px;',
+      '  background: var(--bg-inset, #080A0F);',
+      '  border: 1px solid var(--border-default, rgba(255,255,255,0.07));',
       '  display: flex;',
       '  align-items: center;',
       '  justify-content: space-between;',
-      '  gap: 10px;',
+      '  gap: 12px;',
       '  font-family: var(--font-mono, monospace);',
-      '  font-size: 11.5px;',
+      '  font-size: 12px;',
       '  color: var(--text-secondary, #94A3B8);',
       '}',
-      '.srv-key-masked-preview {',
-      '  display: flex;',
-      '  flex-direction: column;',
-      '  gap: 3px;',
-      '  min-width: 0;',
-      '}',
       '.srv-key-dots {',
-      '  color: var(--text-muted, #64748B);',
-      '  letter-spacing: 1px;',
+      '  color: var(--text-secondary, #94A3B8);',
+      '  letter-spacing: 2px;',
       '  overflow: hidden;',
       '  text-overflow: ellipsis;',
       '  white-space: nowrap;',
+      '  min-width: 0;',
+      '}',
+      '.srv-key-empty-hint {',
+      '  color: var(--text-muted, #64748B);',
+      '  font-family: var(--font-body, Inter, sans-serif);',
+      '  font-size: 12.5px;',
       '}',
       '.srv-agent-callout {',
-      '  padding: 10px 12px;',
-      '  border-radius: var(--radius-md, 6px);',
+      '  padding: 14px 16px;',
+      '  border-radius: 10px;',
       '  background: var(--accent-soft, rgba(34,211,238,0.08));',
-      '  border: 1px solid var(--border-accent, rgba(34,211,238,0.26));',
+      '  border: 1px solid var(--border-accent, rgba(34,211,238,0.24));',
       '  display: flex;',
       '  align-items: flex-start;',
-      '  gap: 9px;',
-      '  font-size: 12px;',
+      '  gap: 10px;',
+      '  font-size: 12.5px;',
       '  color: var(--text-secondary, #94A3B8);',
-      '  line-height: 1.5;',
+      '  line-height: 1.55;',
       '}',
       '.srv-agent-callout .material-symbols-outlined { color: var(--accent, #22D3EE); font-size: 18px; margin-top: 1px; }',
       '/* Custom Toggle Switch */',
@@ -1236,18 +1272,18 @@
       '  display: flex;',
       '  align-items: center;',
       '  justify-content: space-between;',
-      '  gap: 12px;',
-      '  padding: 9px 12px;',
-      '  border-radius: var(--radius-md, 6px);',
-      '  background: var(--bg-inset, #080A0E);',
-      '  border: 1px solid var(--border-default, rgba(255,255,255,0.08));',
+      '  gap: 16px;',
+      '  padding: 14px 16px;',
+      '  border-radius: 10px;',
+      '  background: var(--bg-inset, #080A0F);',
+      '  border: 1px solid var(--border-default, rgba(255,255,255,0.07));',
       '}',
       '.srv-toggle {',
       '  position: relative;',
-      '  width: 34px;',
-      '  height: 18px;',
+      '  width: 36px;',
+      '  height: 20px;',
       '  border-radius: 9999px;',
-      '  background: var(--bg-elevated, #1F2430);',
+      '  background: var(--bg-elevated, #1D2130);',
       '  border: 1px solid var(--border-default, rgba(255,255,255,0.14));',
       '  cursor: pointer;',
       '  flex-shrink: 0;',
@@ -1259,8 +1295,8 @@
       '  position: absolute;',
       '  top: 2px;',
       '  left: 2px;',
-      '  width: 12px;',
-      '  height: 12px;',
+      '  width: 14px;',
+      '  height: 14px;',
       '  border-radius: 9999px;',
       '  background: var(--text-secondary, #94A3B8);',
       '  transition: transform 160ms ease, background 160ms ease;',
@@ -1275,32 +1311,32 @@
       '}',
       '/* Collapsible Bastion Section */',
       '.srv-collapse {',
-      '  border: 1px solid var(--border-subtle, rgba(255,255,255,0.07));',
-      '  border-radius: var(--radius-md, 6px);',
-      '  background: var(--bg-inset, #080A0E);',
+      '  border: 1px solid var(--border-default, rgba(255,255,255,0.07));',
+      '  border-radius: 10px;',
+      '  background: var(--bg-inset, #080A0F);',
       '  overflow: hidden;',
       '}',
       '.srv-collapse-trigger {',
       '  width: 100%;',
       '  background: transparent;',
       '  border: none;',
-      '  padding: 9px 12px;',
+      '  padding: 12px 16px;',
       '  display: flex;',
       '  align-items: center;',
       '  justify-content: space-between;',
       '  color: var(--text-secondary, #94A3B8);',
-      '  font-size: 12px;',
+      '  font-size: 12.5px;',
       '  font-weight: 500;',
       '  cursor: pointer;',
       '  transition: background 140ms ease, color 140ms ease;',
       '}',
-      '.srv-collapse-trigger:hover { background: var(--bg-elevated, #1F2430); color: var(--text-primary, #F1F5F9); }',
+      '.srv-collapse-trigger:hover { background: rgba(255,255,255,0.025); color: var(--text-primary, #F1F5F9); }',
       '.srv-collapse-body {',
-      '  padding: 12px;',
+      '  padding: 16px;',
       '  border-top: 1px solid var(--border-subtle, rgba(255,255,255,0.06));',
       '  display: flex;',
       '  flex-direction: column;',
-      '  gap: 10px;',
+      '  gap: 16px;',
       '}',
       '.srv-collapse-body.is-closed { display: none; }',
       '/* Gateway Base URL Preview */',
@@ -1308,13 +1344,14 @@
       '  display: flex;',
       '  align-items: center;',
       '  justify-content: space-between;',
-      '  gap: 8px;',
-      '  padding: 8px 11px;',
-      '  border-radius: var(--radius-md, 6px);',
-      '  background: var(--bg-inset, #080A0E);',
+      '  gap: 10px;',
+      '  height: 40px;',
+      '  padding: 0 8px 0 14px;',
+      '  border-radius: 8px;',
+      '  background: var(--bg-inset, #080A0F);',
       '  border: 1px solid var(--border-accent, rgba(34,211,238,0.24));',
       '  font-family: var(--font-mono, monospace);',
-      '  font-size: 12px;',
+      '  font-size: 12.5px;',
       '}',
       '.srv-url-preview-text {',
       '  color: var(--accent, #22D3EE);',
@@ -1322,21 +1359,49 @@
       '  text-overflow: ellipsis;',
       '  white-space: nowrap;',
       '}',
-      '/* Bootstrap Card */',
-      '.srv-bare-callout {',
-      '  padding: 12px 14px;',
-      '  border-radius: var(--radius-md, 6px);',
-      '  background: var(--amber-soft, rgba(245,158,11,0.1));',
+      '/* Clean Bottom Dirty Save Bar */',
+      '.srv-dirty-bar {',
+      '  display: flex;',
+      '  align-items: center;',
+      '  justify-content: space-between;',
+      '  flex-wrap: wrap;',
+      '  gap: 12px;',
+      '  padding: 12px 18px;',
+      '  border-radius: 10px;',
+      '  background: var(--bg-elevated, #1D2130);',
       '  border: 1px solid rgba(245,158,11,0.34);',
+      '  font-size: 13px;',
+      '  color: var(--text-primary, #F1F5F9);',
+      '}',
+      '.srv-dirty-bar.is-hidden { display: none; }',
+      '.srv-dirty-bar-msg {',
+      '  display: flex;',
+      '  align-items: center;',
+      '  gap: 10px;',
+      '}',
+      '.srv-kbd-inline {',
+      '  font-family: var(--font-mono, monospace);',
+      '  font-size: 10.5px;',
+      '  padding: 1px 5px;',
+      '  border-radius: 4px;',
+      '  background: rgba(0,0,0,0.22);',
+      '  margin-left: 4px;',
+      '}',
+      '/* Bootstrap Panel */',
+      '.srv-bare-callout {',
+      '  padding: 16px 18px;',
+      '  border-radius: 10px;',
+      '  background: var(--amber-soft, rgba(245,158,11,0.09));',
+      '  border: 1px solid rgba(245,158,11,0.3);',
       '  display: flex;',
       '  align-items: flex-start;',
-      '  gap: 10px;',
-      '  font-size: 12.5px;',
-      '  line-height: 1.55;',
+      '  gap: 12px;',
+      '  font-size: 13px;',
+      '  line-height: 1.6;',
       '}',
-      '.srv-bare-callout .material-symbols-outlined { color: var(--amber, #F59E0B); font-size: 20px; margin-top: 1px; }',
+      '.srv-bare-callout .material-symbols-outlined { color: var(--amber, #F59E0B); font-size: 20px; margin-top: 2px; }',
       '.srv-bare-callout strong { color: var(--text-primary, #F1F5F9); }',
-      '.srv-bare-callout p { margin: 3px 0 0; color: var(--text-secondary, #94A3B8); font-size: 12px; }',
+      '.srv-bare-callout p { margin: 4px 0 0; color: var(--text-secondary, #94A3B8); font-size: 12.5px; }',
       '.srv-runtime-pills {',
       '  display: flex;',
       '  align-items: center;',
@@ -1346,10 +1411,10 @@
       '.srv-rt-pill {',
       '  font-family: var(--font-mono, monospace);',
       '  font-size: 11px;',
-      '  padding: 2px 8px;',
-      '  border-radius: 5px;',
+      '  padding: 3px 9px;',
+      '  border-radius: 6px;',
       '  border: 1px solid var(--border-default, rgba(255,255,255,0.08));',
-      '  background: var(--bg-inset, #080A0E);',
+      '  background: var(--bg-inset, #080A0F);',
       '  color: var(--text-muted, #64748B);',
       '  display: inline-flex;',
       '  align-items: center;',
@@ -1358,65 +1423,65 @@
       '.srv-rt-pill.is-ok {',
       '  color: var(--emerald, #10B981);',
       '  border-color: rgba(16,185,129,0.28);',
-      '  background: var(--emerald-soft, rgba(16,185,129,0.1));',
+      '  background: var(--emerald-soft, rgba(16,185,129,0.09));',
       '}',
       '.srv-rt-pill.is-bridge {',
       '  color: var(--violet, #A78BFA);',
       '  border-color: rgba(167,139,250,0.3);',
-      '  background: var(--violet-soft, rgba(167,139,250,0.12));',
+      '  background: var(--violet-soft, rgba(167,139,250,0.1));',
       '}',
       '.srv-method-tabs {',
       '  display: flex;',
       '  align-items: center;',
       '  flex-wrap: wrap;',
-      '  gap: 6px;',
+      '  gap: 8px;',
       '}',
       '.srv-method-tab {',
-      '  padding: 6px 12px;',
-      '  border-radius: var(--radius-md, 6px);',
-      '  font-size: 12px;',
+      '  padding: 8px 14px;',
+      '  border-radius: 8px;',
+      '  font-size: 12.5px;',
       '  font-weight: 500;',
-      '  background: var(--bg-inset, #080A0E);',
-      '  border: 1px solid var(--border-default, rgba(255,255,255,0.08));',
+      '  background: var(--bg-inset, #080A0F);',
+      '  border: 1px solid var(--border-default, rgba(255,255,255,0.07));',
       '  color: var(--text-secondary, #94A3B8);',
       '  cursor: pointer;',
       '  display: inline-flex;',
       '  align-items: center;',
-      '  gap: 6px;',
+      '  gap: 7px;',
       '  transition: all 140ms ease;',
       '}',
-      '.srv-method-tab:hover { color: var(--text-primary, #F1F5F9); background: var(--bg-elevated, #1F2430); }',
+      '.srv-method-tab:hover { color: var(--text-primary, #F1F5F9); background: var(--bg-elevated, #1D2130); }',
       '.srv-method-tab.is-active {',
       '  background: var(--accent-soft, rgba(34,211,238,0.12));',
       '  color: var(--accent, #22D3EE);',
-      '  border-color: var(--border-accent, rgba(34,211,238,0.38));',
+      '  border-color: var(--border-accent, rgba(34,211,238,0.36));',
       '}',
       '.srv-code-shell {',
-      '  border-radius: var(--radius-md, 6px);',
-      '  background: var(--bg-inset, #080A0E);',
-      '  border: 1px solid var(--border-default, rgba(255,255,255,0.08));',
+      '  border-radius: 10px;',
+      '  background: var(--bg-inset, #080A0F);',
+      '  border: 1px solid var(--border-default, rgba(255,255,255,0.07));',
       '  overflow: hidden;',
       '}',
       '.srv-code-toolbar {',
       '  display: flex;',
       '  align-items: center;',
       '  justify-content: space-between;',
-      '  gap: 8px;',
-      '  padding: 7px 12px;',
+      '  gap: 10px;',
+      '  padding: 9px 14px;',
       '  border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.06));',
-      '  background: rgba(255,255,255,0.02);',
+      '  background: rgba(255,255,255,0.015);',
       '}',
       '.srv-code-filename {',
       '  font-family: var(--font-mono, monospace);',
-      '  font-size: 11px;',
+      '  font-size: 11.5px;',
       '  color: var(--text-muted, #64748B);',
       '}',
       '.srv-code-pre {',
       '  margin: 0;',
-      '  padding: 13px 14px;',
+      '  padding: 16px 18px;',
       '  font-family: var(--font-mono, monospace);',
-      '  font-size: 12px;',
-      '  line-height: 1.65;',
+      '  font-size: 12.5px;',
+      '  line-height: 1.7;',
       '  color: var(--text-primary, #F1F5F9);',
       '  overflow-x: auto;',
       '  white-space: pre;',
@@ -1426,103 +1491,113 @@
       '  align-items: center;',
       '  justify-content: space-between;',
       '  flex-wrap: wrap;',
-      '  gap: 10px;',
+      '  gap: 12px;',
       '}',
       '.srv-step-list {',
       '  display: flex;',
       '  flex-direction: column;',
-      '  gap: 7px;',
+      '  gap: 8px;',
       '}',
       '.srv-bs-step {',
       '  display: flex;',
       '  align-items: center;',
       '  justify-content: space-between;',
-      '  gap: 10px;',
-      '  padding: 8px 11px;',
-      '  border-radius: var(--radius-md, 6px);',
-      '  background: var(--bg-inset, #080A0E);',
+      '  gap: 12px;',
+      '  padding: 11px 14px;',
+      '  border-radius: 8px;',
+      '  background: var(--bg-inset, #080A0F);',
       '  border: 1px solid var(--border-subtle, rgba(255,255,255,0.06));',
-      '  font-size: 12px;',
+      '  font-size: 12.5px;',
       '}',
-      '/* Diagnostics Card */',
+      '/* Diagnostics Panel */',
+      '.srv-diag-list {',
+      '  display: flex;',
+      '  flex-direction: column;',
+      '  gap: 12px;',
+      '}',
       '.srv-diag-row {',
-      '  padding: 10px 12px;',
-      '  border-radius: var(--radius-md, 6px);',
-      '  background: var(--bg-inset, #080A0E);',
+      '  padding: 14px 16px;',
+      '  border-radius: 10px;',
+      '  background: var(--bg-inset, #080A0F);',
       '  border: 1px solid var(--border-subtle, rgba(255,255,255,0.06));',
       '  display: flex;',
       '  flex-direction: column;',
-      '  gap: 6px;',
+      '  gap: 7px;',
       '}',
-      '.srv-diag-row.is-fail { border-color: rgba(244,63,94,0.32); }',
-      '.srv-diag-row.is-warn { border-color: rgba(245,158,11,0.3); }',
+      '.srv-diag-row.is-fail { border-color: rgba(244,63,94,0.3); }',
+      '.srv-diag-row.is-warn { border-color: rgba(245,158,11,0.28); }',
       '.srv-diag-main {',
       '  display: flex;',
       '  align-items: center;',
       '  justify-content: space-between;',
-      '  gap: 10px;',
+      '  gap: 12px;',
       '}',
       '.srv-diag-left {',
       '  display: flex;',
       '  align-items: center;',
-      '  gap: 8px;',
+      '  gap: 10px;',
       '  min-width: 0;',
       '}',
       '.srv-diag-title {',
-      '  font-size: 12.5px;',
+      '  font-size: 13px;',
       '  font-weight: 500;',
       '  color: var(--text-primary, #F1F5F9);',
       '}',
       '.srv-diag-right {',
       '  display: flex;',
       '  align-items: center;',
-      '  gap: 8px;',
+      '  gap: 10px;',
       '  flex-shrink: 0;',
       '  font-family: var(--font-mono, monospace);',
-      '  font-size: 11px;',
+      '  font-size: 11.5px;',
       '  font-variant-numeric: tabular-nums;',
       '}',
       '.srv-diag-detail {',
       '  font-family: var(--font-mono, monospace);',
-      '  font-size: 11.5px;',
+      '  font-size: 12px;',
       '  color: var(--text-secondary, #94A3B8);',
-      '  padding-left: 26px;',
+      '  padding-left: 28px;',
       '  word-break: break-word;',
       '}',
       '.srv-diag-tip {',
-      '  margin-left: 26px;',
-      '  padding: 6px 9px;',
-      '  border-radius: 5px;',
-      '  background: var(--amber-soft, rgba(245,158,11,0.1));',
+      '  margin-left: 28px;',
+      '  padding: 8px 12px;',
+      '  border-radius: 6px;',
+      '  background: var(--amber-soft, rgba(245,158,11,0.09));',
       '  border-left: 2px solid var(--amber, #F59E0B);',
-      '  font-size: 11.5px;',
+      '  font-size: 12px;',
       '  color: var(--text-secondary, #94A3B8);',
-      '  line-height: 1.45;',
+      '  line-height: 1.5;',
       '}',
       '.srv-diag-row.is-fail .srv-diag-tip {',
-      '  background: var(--rose-soft, rgba(244,63,94,0.1));',
+      '  background: var(--rose-soft, rgba(244,63,94,0.09));',
       '  border-left-color: var(--rose, #F43F5E);',
       '}',
-      '/* Deployed MCPs Card */',
+      '/* Deployed MCPs Panel */',
+      '.srv-mcp-list {',
+      '  display: flex;',
+      '  flex-direction: column;',
+      '  gap: 10px;',
+      '}',
       '.srv-mcp-row {',
-      '  padding: 10px 12px;',
-      '  border-radius: var(--radius-md, 6px);',
-      '  background: var(--bg-inset, #080A0E);',
+      '  padding: 14px 16px;',
+      '  border-radius: 10px;',
+      '  background: var(--bg-inset, #080A0F);',
       '  border: 1px solid var(--border-subtle, rgba(255,255,255,0.06));',
       '  display: flex;',
       '  align-items: center;',
       '  justify-content: space-between;',
-      '  gap: 10px;',
+      '  gap: 12px;',
       '  transition: border-color 140ms ease, background 140ms ease;',
       '}',
       '.srv-mcp-row:hover {',
-      '  border-color: var(--border-accent, rgba(34,211,238,0.34));',
-      '  background: var(--bg-elevated, #1F2430);',
+      '  border-color: var(--border-accent, rgba(34,211,238,0.32));',
+      '  background: var(--bg-elevated, #1D2130);',
       '}',
       '.srv-mcp-info {',
       '  display: flex;',
       '  flex-direction: column;',
-      '  gap: 4px;',
+      '  gap: 5px;',
       '  min-width: 0;',
       '  flex: 1;',
       '}',
@@ -1530,17 +1605,17 @@
       '  display: flex;',
       '  align-items: center;',
       '  flex-wrap: wrap;',
-      '  gap: 7px;',
+      '  gap: 8px;',
       '}',
       '.srv-mcp-name {',
       '  font-family: var(--font-mono, monospace);',
-      '  font-size: 12.5px;',
+      '  font-size: 13px;',
       '  font-weight: 600;',
       '  color: var(--text-primary, #F1F5F9);',
       '}',
       '.srv-mcp-endpoint {',
       '  font-family: var(--font-mono, monospace);',
-      '  font-size: 11px;',
+      '  font-size: 11.5px;',
       '  color: var(--text-muted, #64748B);',
       '  overflow: hidden;',
       '  text-overflow: ellipsis;',
@@ -1549,8 +1624,13 @@
       '.srv-mcp-actions {',
       '  display: flex;',
       '  align-items: center;',
-      '  gap: 6px;',
+      '  gap: 8px;',
       '  flex-shrink: 0;',
+      '}',
+      '.srv-add-quick-btn {',
+      '  width: 100%;',
+      '  justify-content: center;',
+      '  border-style: dashed !important;',
       '}',
       '/* Modal Styles */',
       '.srv-modal-presets {',
@@ -1564,9 +1644,9 @@
       '}',
       '.srv-preset-card {',
       '  text-align: left;',
-      '  padding: 11px;',
-      '  border-radius: var(--radius-md, 6px);',
-      '  background: var(--bg-inset, #080A0E);',
+      '  padding: 12px;',
+      '  border-radius: 8px;',
+      '  background: var(--bg-inset, #080A0F);',
       '  border: 1px solid var(--border-default, rgba(255,255,255,0.08));',
       '  cursor: pointer;',
       '  display: flex;',
@@ -1575,9 +1655,9 @@
       '  color: inherit;',
       '  transition: border-color 140ms ease, background 140ms ease;',
       '}',
-      '.srv-preset-card:hover { background: var(--bg-elevated, #1F2430); }',
+      '.srv-preset-card:hover { background: var(--bg-elevated, #1D2130); }',
       '.srv-preset-card.is-selected {',
-      '  background: var(--bg-elevated, #1F2430);',
+      '  background: var(--bg-elevated, #1D2130);',
       '  border-color: var(--accent, #22D3EE);',
       '  box-shadow: 0 0 0 1px var(--accent-soft, rgba(34,211,238,0.28));',
       '}',
@@ -1595,15 +1675,15 @@
       '.srv-modal-form {',
       '  display: flex;',
       '  flex-direction: column;',
-      '  gap: 11px;',
+      '  gap: 12px;',
       '}',
       '.srv-modal-checks {',
       '  display: flex;',
       '  flex-wrap: wrap;',
       '  gap: 16px;',
-      '  padding: 8px 10px;',
-      '  border-radius: var(--radius-md, 6px);',
-      '  background: var(--bg-inset, #080A0E);',
+      '  padding: 9px 12px;',
+      '  border-radius: 8px;',
+      '  background: var(--bg-inset, #080A0F);',
       '  border: 1px solid var(--border-subtle, rgba(255,255,255,0.06));',
       '  font-size: 12px;',
       '  color: var(--text-secondary, #94A3B8);',
@@ -1623,6 +1703,25 @@
       '  padding-top: 12px;',
       '  border-top: 1px solid var(--border-subtle, rgba(255,255,255,0.06));',
       '}',
+      '/* Responsive Breakpoints */',
+      '@media (max-width: 980px) {',
+      '  .srv-page { flex-direction: column; gap: 22px; }',
+      '  .srv-master {',
+      '    width: 100%;',
+      '    flex: none;',
+      '    position: static;',
+      '    max-height: 300px;',
+      '    padding-right: 0;',
+      '    padding-bottom: 16px;',
+      '    border-right: none;',
+      '    border-bottom: 1px solid var(--border-default, rgba(255,255,255,0.07));',
+      '  }',
+      '  .srv-detail { width: 100%; max-width: 100%; }',
+      '}',
+      '@media (max-width: 640px) {',
+      '  .srv-panel-card { padding: 20px; }',
+      '  .srv-cols-2, .srv-cols-3, .srv-cols-2-1, .srv-cols-1-2 { grid-template-columns: 1fr; }',
+      '}',
       '@keyframes srvSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }',
       '.srv-spin { display: inline-block; animation: srvSpin 0.9s linear infinite; }'
     ].join('\n');
@@ -1636,7 +1735,6 @@
     var store = ctx.store;
     var initialPreset = PRESET_TEMPLATES.find(function (p) { return p.id === initialPresetId; }) || PRESET_TEMPLATES[0];
     if (!ui || typeof ui.openModal !== 'function') {
-      // Fallback if modal helper unavailable
       var existing = (store.getState().servers) || [];
       var fallback = initialPreset.defaults(existing, ui);
       var createdFallback = store.addServer(fallback);
@@ -1673,7 +1771,7 @@
           }).join('');
 
           var localHint = selectedPresetId === 'local-agent'
-            ? '<div class="srv-agent-callout">' +
+            ? '<div class="srv-agent-callout" style="margin-bottom:12px;">' +
                 '<span class="material-symbols-outlined">info</span>' +
                 '<div>在本机终端运行 <code class="wb-mono">node agent/server.mjs --port 8443 --token mcpr_local_dev_token</code>，并在顶部切换为 <strong>Live Mode</strong> 即可一键直连实测真实部署与工具调用。</div>' +
               '</div>'
@@ -1881,9 +1979,20 @@
 
     var initialState = store.getState();
     var lastStoreActiveServerId = initialState.activeServerId || null;
+    var rpInit = ctx.routeParams || {};
+
+    function pickInitialTab(routeParams) {
+      if (routeParams && routeParams.openBootstrap) return 'bootstrap';
+      if (routeParams && routeParams.tab) {
+        var matched = SUB_TABS.find(function (t) { return t.id === routeParams.tab; });
+        if (matched) return matched.id;
+      }
+      return 'ssh';
+    }
 
     var uiState = {
-      selectedServerId: pickInitialServerId(initialState, ctx.routeParams),
+      selectedServerId: pickInitialServerId(initialState, rpInit),
+      activeTab: pickInitialTab(rpInit),
       searchQuery: '',
       envFilter: 'ALL',
       drafts: {},                  // serverId -> { data, dirty }
@@ -1895,7 +2004,7 @@
       batchHealth: { running: false, total: 0, completed: 0 },
       autoSave: false,
       lastAutoSavedText: '',
-      renderedFormServerId: null
+      renderedPanelKey: null
     };
 
     function pickInitialServerId(state, routeParams) {
@@ -1971,6 +2080,28 @@
       return (entry && entry.data.bootstrapMethod) || server.bootstrapMethod || 'systemd';
     }
 
+    function getDiagnosticsChecks(server) {
+      if (!server) return DEFAULT_DIAG_TEMPLATE.map(function (c) { return Object.assign({}, c); });
+      var run = uiState.diagRunByServer[server.id];
+      if (run && Array.isArray(run.checks) && run.checks.length > 0) {
+        return run.checks;
+      }
+      if (Array.isArray(server.lastDiagnostics) && server.lastDiagnostics.length > 0) {
+        return server.lastDiagnostics.map(normalizeDiagCheck);
+      }
+      return DEFAULT_DIAG_TEMPLATE.map(function (c) { return Object.assign({}, c); });
+    }
+
+    function getDiagnosticsDotTone(server) {
+      var run = uiState.diagRunByServer[server.id];
+      if (run && run.running) return 'cyan';
+      var checks = getDiagnosticsChecks(server);
+      if (checks.some(function (c) { return c.status === 'fail'; })) return 'rose';
+      if (checks.some(function (c) { return c.status === 'warn'; })) return 'amber';
+      if (checks.length > 0 && checks.every(function (c) { return c.status === 'pass'; })) return 'emerald';
+      return 'muted';
+    }
+
     function updateDraftField(serverId, field, value) {
       var server = getServerById(serverId);
       if (!server) return;
@@ -1986,7 +2117,7 @@
 
       // Lightweight in-place updates without destroying focused inputs
       renderDirtyBar();
-      syncCardFooterState();
+      syncSaveHint();
       syncGatewayPreviewAndScript();
       syncLeftCardDirtyDot(serverId);
 
@@ -2079,12 +2210,15 @@
         safeToast(ui, '服务器「' + updated.name + '」配置已保存', 'success');
       }
 
+      renderEnvPills();
       renderLeftList();
       renderNodeHeader();
       renderDirtyBar();
-      syncCardFooterState();
+      syncSaveHint();
       syncGatewayPreviewAndScript();
-      renderDeployedMcpsCard();
+      if (uiState.activeTab === 'mcps') {
+        renderActiveTabPanel(true);
+      }
       return true;
     }
 
@@ -2096,7 +2230,7 @@
         dirty: false
       };
       uiState.bootstrapMethodByServer[serverId] = server.bootstrapMethod || 'systemd';
-      uiState.renderedFormServerId = null;
+      uiState.renderedPanelKey = null;
       renderRightWorkspace();
       renderLeftList();
       safeToast(ui, '已还原为上次保存的配置', 'info');
@@ -2110,34 +2244,23 @@
           '<div class="srv-master-head">' +
             '<div class="srv-search-wrap">' +
               '<span class="material-symbols-outlined">search</span>' +
-              '<input id="srv-search-input" class="srv-search-input" type="text" placeholder="搜索节点名称、Host、区域或备注..." />' +
+              '<input id="srv-search-input" class="srv-search-input" type="text" placeholder="搜索节点名称、IP..." />' +
               '<button id="srv-search-clear" class="srv-search-clear" type="button" title="清空搜索" style="display:none;">' +
                 '<span class="material-symbols-outlined" style="font-size:15px;">close</span>' +
               '</button>' +
             '</div>' +
             '<div id="srv-env-pills" class="srv-env-pills"></div>' +
-            '<div id="srv-master-meta" class="srv-master-meta"></div>' +
           '</div>' +
           '<div id="srv-batch-bar" class="srv-batch-bar" style="display:none;"></div>' +
           '<div id="srv-list-body" class="srv-list-body"></div>' +
-          '<div class="srv-master-foot">' +
-            '<button id="srv-add-quick-btn" type="button" class="wb-btn wb-btn-sm srv-add-quick-btn">' +
-              '<span class="material-symbols-outlined" style="font-size:16px;">dns</span>' +
-              '<span>+ 新增独立服务器</span>' +
-            '</button>' +
-          '</div>' +
         '</aside>' +
         '<section class="srv-detail" aria-label="服务器配置工作区">' +
           '<div id="srv-detail-empty" style="display:none;"></div>' +
-          '<div id="srv-detail-workspace" style="display:flex;flex-direction:column;gap:var(--gap,16px);">' +
+          '<div id="srv-detail-workspace" class="srv-workspace">' +
             '<div id="srv-node-header"></div>' +
+            '<nav id="srv-subtabs" class="srv-subtabs" role="tablist" aria-label="服务器配置分区"></nav>' +
+            '<div id="srv-tab-panel" role="tabpanel"></div>' +
             '<div id="srv-dirty-bar" class="srv-dirty-bar is-hidden"></div>' +
-            '<div id="srv-cards-top" class="srv-grid-2"></div>' +
-            '<div id="srv-card-bootstrap"></div>' +
-            '<div id="srv-cards-bottom" class="srv-grid-2">' +
-              '<div id="srv-diag-slot"></div>' +
-              '<div id="srv-mcps-slot"></div>' +
-            '</div>' +
           '</div>' +
         '</section>' +
       '</div>';
@@ -2146,21 +2269,16 @@
       searchInput: container.querySelector('#srv-search-input'),
       searchClear: container.querySelector('#srv-search-clear'),
       envPills: container.querySelector('#srv-env-pills'),
-      masterMeta: container.querySelector('#srv-master-meta'),
       batchBar: container.querySelector('#srv-batch-bar'),
       listBody: container.querySelector('#srv-list-body'),
-      addQuickBtn: container.querySelector('#srv-add-quick-btn'),
       detailEmpty: container.querySelector('#srv-detail-empty'),
       detailWorkspace: container.querySelector('#srv-detail-workspace'),
       nodeHeader: container.querySelector('#srv-node-header'),
-      dirtyBar: container.querySelector('#srv-dirty-bar'),
-      cardsTop: container.querySelector('#srv-cards-top'),
-      cardBootstrap: container.querySelector('#srv-card-bootstrap'),
-      diagSlot: container.querySelector('#srv-diag-slot'),
-      mcpsSlot: container.querySelector('#srv-mcps-slot')
+      subtabs: container.querySelector('#srv-subtabs'),
+      tabPanel: container.querySelector('#srv-tab-panel'),
+      dirtyBar: container.querySelector('#srv-dirty-bar')
     };
 
-    // Bind static left panel listeners once
     els.searchInput.addEventListener('input', function () {
       uiState.searchQuery = els.searchInput.value;
       els.searchClear.style.display = uiState.searchQuery ? 'inline-flex' : 'none';
@@ -2173,10 +2291,6 @@
       els.searchClear.style.display = 'none';
       els.searchInput.focus();
       renderLeftList();
-    });
-
-    els.addQuickBtn.addEventListener('click', function () {
-      handleOpenCreateModal();
     });
 
     // Ctrl+S / Cmd+S shortcut to save current dirty draft
@@ -2232,11 +2346,11 @@
         '<div class="wb-row" style="justify-content:space-between;align-items:center;">' +
           '<span style="display:inline-flex;align-items:center;gap:6px;">' +
             '<span class="material-symbols-outlined srv-spin" style="font-size:14px;">progress_activity</span>' +
-            '<span>批量健康检测中...</span>' +
+            '<span>全部检测中...</span>' +
           '</span>' +
           '<span class="wb-mono">' + uiState.batchHealth.completed + '/' + uiState.batchHealth.total + '</span>' +
         '</div>' +
-        '<div class="wb-progress" style="height:4px;">' +
+        '<div class="wb-progress" style="height:3px;">' +
           '<div class="wb-progress-bar" style="width:' + pct + '%;"></div>' +
         '</div>';
     }
@@ -2261,11 +2375,6 @@
         mcpCountByServer[sid] = (mcpCountByServer[sid] || 0) + 1;
       }
 
-      var readyCount = servers.filter(function (s) { return s.agentState === 'ready'; }).length;
-      els.masterMeta.innerHTML =
-        '<span>独立节点: ' + servers.length + '</span>' +
-        '<span style="color:' + (readyCount === servers.length && servers.length > 0 ? 'var(--emerald)' : 'var(--accent)') + ';">' + readyCount + ' Ready</span>';
-
       var filtered = servers.filter(function (s) {
         if (envFilter !== 'ALL' && String(s.env || '').toUpperCase() !== envFilter) {
           return false;
@@ -2277,19 +2386,21 @@
 
       if (servers.length === 0) {
         els.listBody.innerHTML =
-          '<div class="wb-empty" style="padding:28px 14px;">' +
-            '<span class="material-symbols-outlined" style="font-size:28px;color:var(--text-muted);">dns</span>' +
-            '<div style="font-size:12.5px;color:var(--text-secondary);margin-top:6px;">尚未配置服务器节点</div>' +
-            '<div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">点击下方按钮新增独立节点</div>' +
+          '<div class="wb-empty" style="padding:32px 14px;">' +
+            '<span class="material-symbols-outlined" style="font-size:26px;color:var(--text-muted);">dns</span>' +
+            '<div style="font-size:12.5px;color:var(--text-secondary);margin-top:8px;">尚未配置服务器</div>' +
+            '<button type="button" class="wb-btn wb-btn-sm" id="srv-list-empty-add" style="margin-top:12px;">+ 新增服务器</button>' +
           '</div>';
+        var addEmptyBtn = els.listBody.querySelector('#srv-list-empty-add');
+        if (addEmptyBtn) addEmptyBtn.addEventListener('click', function () { handleOpenCreateModal(); });
         return;
       }
 
       if (filtered.length === 0) {
         els.listBody.innerHTML =
-          '<div class="wb-empty" style="padding:26px 14px;">' +
-            '<span class="material-symbols-outlined" style="font-size:24px;color:var(--text-muted);">filter_list_off</span>' +
-            '<div style="font-size:12px;color:var(--text-secondary);margin:6px 0 10px;">未找到匹配的服务器节点</div>' +
+          '<div class="wb-empty" style="padding:28px 14px;">' +
+            '<span class="material-symbols-outlined" style="font-size:22px;color:var(--text-muted);">filter_list_off</span>' +
+            '<div style="font-size:12px;color:var(--text-secondary);margin:8px 0 12px;">未找到匹配的节点</div>' +
             '<button type="button" class="wb-btn wb-btn-sm" id="srv-reset-filters">重置筛选</button>' +
           '</div>';
         var resetBtn = els.listBody.querySelector('#srv-reset-filters');
@@ -2309,37 +2420,34 @@
       els.listBody.innerHTML = filtered.map(function (s) {
         var selected = s.id === uiState.selectedServerId ? ' is-selected' : '';
         var st = getStatusMeta(s.agentState);
-        var envClass = getEnvClass(s.env);
         var mcpCount = mcpCountByServer[s.id] || 0;
-        var latText = (s.agentState === 'offline' || s.latencyMs == null) ? '--' : (s.latencyMs + 'ms');
-        var latClass = getLatencyClass(s.latencyMs, s.agentState);
-        var dirty = Boolean(uiState.drafts[s.id] && uiState.drafts[s.id].dirty);
         var testing = Boolean(uiState.diagRunByServer[s.id] && uiState.diagRunByServer[s.id].running);
-        var badgeHtml = testing
-          ? '<span class="wb-badge wb-badge-cyan"><span class="material-symbols-outlined srv-spin" style="font-size:12px;">progress_activity</span>检测中</span>'
-          : '<span class="wb-badge ' + st.badge + '">' + esc(st.label) + '</span>';
+        var dotCls = testing ? 'is-cyan' : ('is-' + st.dot);
+        var latText = testing
+          ? '...'
+          : ((s.agentState === 'offline' || s.latencyMs == null) ? '--' : (s.latencyMs + 'ms'));
+        var latClass = testing ? 'srv-lat-muted' : getLatencyClass(s.latencyMs, s.agentState);
+        var dirty = Boolean(uiState.drafts[s.id] && uiState.drafts[s.id].dirty);
+
+        var line2Html = s.agentState === 'bare'
+          ? '<span class="srv-item-bare-label">未初始化</span><span class="srv-sep">·</span><span>' + mcpCount + ' MCPs</span>'
+          : '<span class="srv-item-host">' + esc(s.host || '未填 Host') + '</span><span class="srv-sep">·</span><span>' + mcpCount + ' MCPs</span>';
+
+        var line2Title = (s.host || '未填 Host') + ':' + (s.gatewayPort || 8443) + ' · ' + mcpCount + ' MCPs';
 
         return (
           '<button type="button" class="srv-item' + selected + '" data-server-id="' + esc(s.id) + '">' +
-            '<div class="srv-item-top">' +
-              '<div class="srv-item-name-row">' +
+            '<div class="srv-item-line1">' +
+              '<div class="srv-item-ident">' +
+                '<span class="srv-status-dot ' + dotCls + '"></span>' +
                 '<span class="srv-item-name" title="' + esc(s.name) + '">' + esc(s.name) + '</span>' +
-                (s.isDefault ? '<span class="material-symbols-outlined srv-star" title="默认部署目标">star</span>' : '') +
+                (s.isDefault ? '<span class="material-symbols-outlined is-filled srv-star" title="默认部署目标">star</span>' : '') +
                 '<span class="srv-dirty-dot" title="有未保存更改" style="display:' + (dirty ? 'inline-block' : 'none') + ';"></span>' +
               '</div>' +
-              badgeHtml +
+              '<span class="srv-item-latency ' + latClass + '">' + esc(latText) + '</span>' +
             '</div>' +
-            '<div class="srv-item-tags">' +
-              '<span class="srv-env-tag ' + envClass + '">' + esc(s.env || 'PROD') + '</span>' +
-              (s.region ? '<span style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(s.region) + '</span>' : '') +
-            '</div>' +
-            '<div class="srv-item-meta">' +
-              '<span class="srv-item-host" title="' + esc((s.host || '--') + ':' + (s.gatewayPort || 8443)) + '">' + esc((s.host || '未填写 Host') + ':' + (s.gatewayPort || 8443)) + '</span>' +
-              '<span class="srv-item-stats">' +
-                '<span class="' + latClass + '">' + esc(latText) + '</span>' +
-                '<span class="srv-sep">•</span>' +
-                '<span>' + mcpCount + ' MCPs</span>' +
-              '</span>' +
+            '<div class="srv-item-line2" title="' + esc(line2Title) + '">' +
+              line2Html +
             '</div>' +
           '</button>'
         );
@@ -2358,12 +2466,33 @@
     function selectServer(serverId) {
       if (!getServerById(serverId)) return;
       uiState.selectedServerId = serverId;
-      uiState.renderedFormServerId = null;
+      uiState.renderedPanelKey = null;
       renderLeftList();
       renderRightWorkspace();
     }
 
-    // ---------------- Render Right Panel ----------------
+    function setActiveTab(tabId, opts) {
+      var valid = SUB_TABS.some(function (t) { return t.id === tabId; });
+      if (!valid) return;
+      var changed = uiState.activeTab !== tabId;
+      uiState.activeTab = tabId;
+      if (changed || (opts && opts.force)) {
+        uiState.renderedPanelKey = null;
+      }
+      renderSubTabs();
+      renderActiveTabPanel(Boolean(opts && opts.force));
+      if (opts && opts.highlight) {
+        var card = els.tabPanel.querySelector('.srv-panel-card');
+        if (card) {
+          card.classList.add('is-highlighted');
+          setTimeout(function () {
+            if (!destroyed && card) card.classList.remove('is-highlighted');
+          }, 1400);
+        }
+      }
+    }
+
+    // ---------------- Render Right Panel: Header, Sub-Tabs, Single Active Panel ----------------
 
     function renderNodeHeader() {
       var server = getServerById(uiState.selectedServerId);
@@ -2371,87 +2500,106 @@
       var eff = getEffectiveServer(server);
       var st = getStatusMeta(server.agentState);
       var diagRunning = Boolean(uiState.diagRunByServer[server.id] && uiState.diagRunByServer[server.id].running);
-      var mode = getSettings().connectionMode || 'mock';
 
       var metaItems = [];
-      metaItems.push(eff.region || '未设置区域');
-      metaItems.push(server.agentVersion ? ('Agent v' + server.agentVersion) : 'Agent 未安装');
-      if (server.diskFreeGb != null) metaItems.push(server.diskFreeGb + ' GB 可用');
-      metaItems.push('最近检测: ' + formatRelTime(ui, server.lastCheckedAt));
+      if (eff.region) metaItems.push(eff.region);
+      metaItems.push(server.agentVersion ? ('agent v' + server.agentVersion) : 'agent 未安装');
+      if (server.diskFreeGb != null) metaItems.push(server.diskFreeGb + ' GB free');
 
       els.nodeHeader.innerHTML =
         '<div class="srv-node-header">' +
-          '<div class="srv-node-title-group">' +
-            '<div class="srv-node-title-row">' +
-              '<h1 class="srv-node-name">' + esc(eff.name || server.name) + '</h1>' +
-              '<span class="srv-env-tag ' + getEnvClass(eff.env) + '">' + esc(eff.env || 'PROD') + '</span>' +
-              '<span class="wb-badge ' + st.badge + '">' + esc(st.label) + '</span>' +
-              (server.isDefault
-                ? '<span class="wb-badge wb-badge-amber"><span class="material-symbols-outlined" style="font-size:13px;">star</span>默认目标</span>'
-                : '') +
-              (mode === 'live'
-                ? '<span class="wb-badge wb-badge-cyan">Live 直连</span>'
-                : '') +
-            '</div>' +
-            '<div class="srv-node-sub">' +
-              metaItems.map(function (m) { return '<span>' + esc(m) + '</span>'; }).join('<span class="srv-sep">•</span>') +
-            '</div>' +
+          '<div class="srv-node-row1">' +
+            '<h1 class="srv-node-name">' + esc(eff.name || server.name) + '</h1>' +
+            '<span class="wb-badge ' + st.badge + '">' + esc(st.label) + '</span>' +
+            '<span class="srv-node-meta">' +
+              metaItems.map(function (m) { return '<span>' + esc(m) + '</span>'; }).join('<span class="srv-sep">·</span>') +
+            '</span>' +
           '</div>' +
           '<div class="srv-node-actions">' +
+            '<button type="button" class="wb-btn wb-btn-sm wb-btn-ghost" id="srv-act-clone">' +
+              '<span class="material-symbols-outlined">content_copy</span><span>克隆</span>' +
+            '</button>' +
+            '<button type="button" class="wb-btn wb-btn-sm wb-btn-ghost srv-act-delete" id="srv-act-delete">' +
+              '<span class="material-symbols-outlined">delete</span><span>删除</span>' +
+            '</button>' +
             (server.isDefault
               ? '<button type="button" class="wb-btn wb-btn-sm wb-btn-ghost" disabled title="当前已是默认部署目标">' +
-                  '<span class="material-symbols-outlined" style="font-size:15px;color:var(--amber);">star</span><span>已是默认目标</span>' +
+                  '<span class="material-symbols-outlined is-filled" style="color:var(--amber);">star</span><span>默认目标</span>' +
                 '</button>'
-              : '<button type="button" class="wb-btn wb-btn-sm" id="srv-act-default">' +
-                  '<span class="material-symbols-outlined" style="font-size:15px;">star_outline</span><span>设为默认目标</span>' +
+              : '<button type="button" class="wb-btn wb-btn-sm wb-btn-ghost" id="srv-act-default">' +
+                  '<span class="material-symbols-outlined">star_outline</span><span>设为默认</span>' +
                 '</button>') +
-            '<button type="button" class="wb-btn wb-btn-sm" id="srv-act-clone">' +
-              '<span class="material-symbols-outlined" style="font-size:15px;">content_copy</span><span>克隆配置</span>' +
-            '</button>' +
-            '<button type="button" class="wb-btn wb-btn-sm wb-btn-danger" id="srv-act-delete">' +
-              '<span class="material-symbols-outlined" style="font-size:15px;">delete</span><span>删除</span>' +
-            '</button>' +
-            '<button type="button" class="wb-btn wb-btn-sm wb-btn-primary" id="srv-act-test"' + (diagRunning ? ' disabled' : '') + '>' +
-              '<span class="material-symbols-outlined' + (diagRunning ? ' srv-spin' : '') + '" style="font-size:15px;">' + (diagRunning ? 'progress_activity' : 'network_check') + '</span>' +
+            '<span class="srv-action-divider" aria-hidden="true"></span>' +
+            '<button type="button" class="wb-btn wb-btn-sm srv-act-test" id="srv-act-test"' + (diagRunning ? ' disabled' : '') + '>' +
+              '<span class="material-symbols-outlined' + (diagRunning ? ' srv-spin' : '') + '">' + (diagRunning ? 'progress_activity' : 'network_check') + '</span>' +
               '<span>' + (diagRunning ? '诊断中...' : '测试连接') + '</span>' +
             '</button>' +
-            '<button type="button" class="wb-btn wb-btn-sm" id="srv-act-bootstrap" style="border-color:var(--border-accent);color:var(--accent);">' +
-              '<span class="material-symbols-outlined" style="font-size:15px;">rocket_launch</span>' +
-              '<span>' + (server.agentState === 'ready' ? '初始化 / 更新 Agent' : '初始化 Agent') + '</span>' +
+            '<button type="button" class="wb-btn wb-btn-sm srv-act-bootstrap" id="srv-act-bootstrap">' +
+              '<span class="material-symbols-outlined">rocket_launch</span>' +
+              '<span>初始化 / 更新 Agent</span>' +
             '</button>' +
           '</div>' +
         '</div>';
 
       var defBtn = els.nodeHeader.querySelector('#srv-act-default');
       if (defBtn) {
-        defBtn.addEventListener('click', function () {
-          setAsDefault(server.id);
-        });
+        defBtn.addEventListener('click', function () { setAsDefault(server.id); });
       }
       var cloneBtn = els.nodeHeader.querySelector('#srv-act-clone');
       if (cloneBtn) {
-        cloneBtn.addEventListener('click', function () {
-          cloneServer(server.id);
-        });
+        cloneBtn.addEventListener('click', function () { cloneServer(server.id); });
       }
       var delBtn = els.nodeHeader.querySelector('#srv-act-delete');
       if (delBtn) {
-        delBtn.addEventListener('click', function () {
-          deleteServer(server.id);
-        });
+        delBtn.addEventListener('click', function () { deleteServer(server.id); });
       }
       var testBtn = els.nodeHeader.querySelector('#srv-act-test');
       if (testBtn) {
         testBtn.addEventListener('click', function () {
+          setActiveTab('diagnostics');
           runDiagnostics(server.id);
         });
       }
       var bsBtn = els.nodeHeader.querySelector('#srv-act-bootstrap');
       if (bsBtn) {
         bsBtn.addEventListener('click', function () {
-          scrollToBootstrap();
+          openBootstrapTab();
         });
       }
+    }
+
+    function renderSubTabs() {
+      var server = getServerById(uiState.selectedServerId);
+      if (!server) return;
+      var attachedCount = getMcps().filter(function (m) { return m.serverId === server.id; }).length;
+      var diagTone = getDiagnosticsDotTone(server);
+
+      els.subtabs.innerHTML = SUB_TABS.map(function (tab) {
+        var active = tab.id === uiState.activeTab;
+        var extra = '';
+        if (tab.id === 'bootstrap' && server.agentState === 'bare') {
+          extra = '<span class="srv-tab-dot is-amber" title="尚未初始化 Agent"></span>';
+        } else if (tab.id === 'diagnostics') {
+          extra = '<span class="srv-tab-dot is-' + diagTone + '"></span>';
+        } else if (tab.id === 'mcps') {
+          extra = '<span class="srv-tab-count">' + attachedCount + '</span>';
+        }
+        return (
+          '<button type="button" role="tab" aria-selected="' + (active ? 'true' : 'false') + '" class="srv-subtab' + (active ? ' is-active' : '') + '" data-tab="' + tab.id + '">' +
+            '<span>' + esc(tab.label) + '</span>' +
+            extra +
+          '</button>'
+        );
+      }).join('');
+
+      els.subtabs.querySelectorAll('.srv-subtab').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var nextTab = btn.getAttribute('data-tab');
+          if (nextTab && nextTab !== uiState.activeTab) {
+            setActiveTab(nextTab);
+          }
+        });
+      });
     }
 
     function renderDirtyBar() {
@@ -2468,13 +2616,16 @@
       els.dirtyBar.classList.remove('is-hidden');
       els.dirtyBar.innerHTML =
         '<div class="srv-dirty-bar-msg">' +
-          '<span class="material-symbols-outlined">edit_note</span>' +
-          '<span><strong>未保存的配置更改</strong> — 可先点击「测试连接」验证草稿参数，或按 <kbd class="wb-mono">Ctrl+S</kbd> 立即保存。</span>' +
+          '<span class="srv-dirty-dot" style="width:8px;height:8px;"></span>' +
+          '<span><strong>有未保存更改</strong></span>' +
+          '<span class="srv-hint">草稿可随时点击「测试连接」验证</span>' +
         '</div>' +
-        '<div class="wb-row" style="gap:8px;">' +
+        '<div class="wb-row" style="gap:10px;">' +
           '<button type="button" class="wb-btn wb-btn-sm wb-btn-ghost" id="srv-dirty-revert">还原</button>' +
           '<button type="button" class="wb-btn wb-btn-sm wb-btn-primary" id="srv-dirty-save">' +
-            '<span class="material-symbols-outlined" style="font-size:15px;">save</span><span>保存配置</span>' +
+            '<span class="material-symbols-outlined">save</span>' +
+            '<span>保存配置</span>' +
+            '<span class="srv-kbd-inline">Ctrl+S</span>' +
           '</button>' +
         '</div>';
 
@@ -2484,264 +2635,22 @@
       if (savBtn) savBtn.addEventListener('click', function () { saveDraft(server.id); });
     }
 
-    // ---------------- Top Cards: Card 1 (SSH/Basic) & Card 2 (Gateway/Token) ----------------
-
-    function renderTopForms() {
+    function syncSaveHint() {
+      var hintEl = els.tabPanel.querySelector('#srv-save-hint');
       var server = getServerById(uiState.selectedServerId);
-      if (!server) return;
+      if (!hintEl || !server) return;
       var entry = ensureDraft(server);
-      var d = entry.data;
-      var eff = getEffectiveServer(server);
-      var tokenRevealed = isSecretRevealed(server.id, 'token');
-      var bastionOpen = uiState.bastionExpanded[server.id] !== undefined
-        ? uiState.bastionExpanded[server.id]
-        : Boolean(d.bastionEnabled);
-      uiState.bastionExpanded[server.id] = bastionOpen;
+      if (entry.dirty) {
+        hintEl.innerHTML = '<span style="color:var(--amber);">未保存</span>';
+      } else if (uiState.lastAutoSavedText) {
+        hintEl.innerHTML = '<span style="color:var(--emerald);">' + esc(uiState.lastAutoSavedText) + '</span>';
+      } else {
+        hintEl.textContent = '';
+      }
+    }
 
-      els.cardsTop.innerHTML =
-        '<!-- Card 1: 基础信息与 SSH 连接认证 -->' +
-        '<div class="srv-card" id="srv-card-ssh">' +
-          '<div class="srv-card-head">' +
-            '<h2 class="srv-card-title">' +
-              '<span class="material-symbols-outlined">key</span>' +
-              '<span>基础信息与 SSH 连接认证</span>' +
-            '</h2>' +
-            '<span class="wb-badge wb-badge-neutral wb-mono">独立凭据隔离</span>' +
-          '</div>' +
-          '<div class="srv-card-body">' +
-            '<div class="srv-form-row srv-cols-2-1">' +
-              '<div class="srv-field">' +
-                '<label class="srv-label">节点名称</label>' +
-                '<input class="wb-input wb-mono" data-field="name" value="' + esc(d.name) + '" placeholder="prod-hk-01" />' +
-              '</div>' +
-              '<div class="srv-field">' +
-                '<label class="srv-label">环境</label>' +
-                '<select class="wb-select" data-field="env">' +
-                  ENV_OPTIONS.map(function (ev) {
-                    return '<option value="' + ev + '"' + (d.env === ev ? ' selected' : '') + '>' + ev + '</option>';
-                  }).join('') +
-                '</select>' +
-              '</div>' +
-            '</div>' +
-            '<div class="srv-form-row srv-cols-2">' +
-              '<div class="srv-field">' +
-                '<label class="srv-label">区域 / 机房</label>' +
-                '<input class="wb-input" data-field="region" value="' + esc(d.region) + '" placeholder="ap-east-1 (香港)" />' +
-              '</div>' +
-              '<div class="srv-field">' +
-                '<label class="srv-label">节点说明</label>' +
-                '<input class="wb-input" data-field="description" value="' + esc(d.description) + '" placeholder="承载核心检索与代码 MCP" />' +
-              '</div>' +
-            '</div>' +
-            '<div class="srv-divider"></div>' +
-            '<div class="srv-form-row srv-cols-2-1">' +
-              '<div class="srv-field">' +
-                '<label class="srv-label">Host / IP / 域名</label>' +
-                '<input class="wb-input wb-mono" data-field="host" value="' + esc(d.host) + '" placeholder="103.214.88.12" />' +
-              '</div>' +
-              '<div class="srv-field">' +
-                '<label class="srv-label">SSH Port</label>' +
-                '<input class="wb-input wb-mono" data-field="sshPort" type="number" min="1" max="65535" value="' + esc(d.sshPort) + '" />' +
-              '</div>' +
-            '</div>' +
-            '<div class="srv-form-row srv-cols-2">' +
-              '<div class="srv-field">' +
-                '<label class="srv-label">SSH 用户名</label>' +
-                '<input class="wb-input wb-mono" data-field="sshUser" value="' + esc(d.sshUser) + '" placeholder="root" />' +
-              '</div>' +
-              '<div class="srv-field">' +
-                '<label class="srv-label">连接超时 (ms)</label>' +
-                '<input class="wb-input wb-mono" data-field="connectTimeoutMs" type="number" min="500" max="120000" step="500" value="' + esc(d.connectTimeoutMs) + '" />' +
-              '</div>' +
-            '</div>' +
-            '<div class="srv-field">' +
-              '<label class="srv-label">SSH 认证模式 (Auth Mode)</label>' +
-              '<div class="srv-segmented" id="srv-auth-segmented">' +
-                '<button type="button" class="srv-seg-btn' + (d.authType === 'key' ? ' is-active' : '') + '" data-auth="key">' +
-                  '<span class="material-symbols-outlined" style="font-size:15px;">vpn_key</span><span>SSH Key</span>' +
-                '</button>' +
-                '<button type="button" class="srv-seg-btn' + (d.authType === 'password' ? ' is-active' : '') + '" data-auth="password">' +
-                  '<span class="material-symbols-outlined" style="font-size:15px;">password</span><span>Password</span>' +
-                '</button>' +
-                '<button type="button" class="srv-seg-btn' + (d.authType === 'agent' ? ' is-active' : '') + '" data-auth="agent">' +
-                  '<span class="material-symbols-outlined" style="font-size:15px;">badge</span><span>SSH Agent</span>' +
-                '</button>' +
-              '</div>' +
-            '</div>' +
-            '<div id="srv-auth-fields"></div>' +
-            '<div class="srv-collapse" id="srv-bastion-box">' +
-              '<button type="button" class="srv-collapse-trigger" id="srv-bastion-toggle">' +
-                '<span style="display:inline-flex;align-items:center;gap:6px;">' +
-                  '<span class="material-symbols-outlined" style="font-size:16px;color:var(--accent);">route</span>' +
-                  '<span>跳板机 / Bastion Jump Host 配置</span>' +
-                  '<span class="wb-badge ' + (d.bastionEnabled ? 'wb-badge-cyan' : 'wb-badge-neutral') + '" id="srv-bastion-pill">' + (d.bastionEnabled ? '已启用' : '未启用') + '</span>' +
-                '</span>' +
-                '<span class="material-symbols-outlined" id="srv-bastion-chevron" style="font-size:18px;">' + (bastionOpen ? 'expand_less' : 'expand_more') + '</span>' +
-              '</button>' +
-              '<div class="srv-collapse-body' + (bastionOpen ? '' : ' is-closed') + '" id="srv-bastion-body">' +
-                '<div class="srv-switch-row">' +
-                  '<div>' +
-                    '<div style="font-size:12px;font-weight:500;color:var(--text-primary);">启用 ProxyJump 跳板机</div>' +
-                    '<div class="srv-hint">通过中转堡垒机访问内网目标服务器</div>' +
-                  '</div>' +
-                  '<button type="button" class="srv-toggle' + (d.bastionEnabled ? ' is-on' : '') + '" id="srv-bastion-switch" aria-pressed="' + (d.bastionEnabled ? 'true' : 'false') + '"></button>' +
-                '</div>' +
-                '<div class="srv-form-row srv-cols-3">' +
-                  '<div class="srv-field" style="grid-column:span 2;">' +
-                    '<label class="srv-label">Bastion Host</label>' +
-                    '<input class="wb-input wb-mono" data-field="bastionHost" value="' + esc(d.bastionHost) + '" placeholder="jump.internal.example.com" />' +
-                  '</div>' +
-                  '<div class="srv-field">' +
-                    '<label class="srv-label">Port</label>' +
-                    '<input class="wb-input wb-mono" data-field="bastionPort" type="number" min="1" max="65535" value="' + esc(d.bastionPort) + '" />' +
-                  '</div>' +
-                '</div>' +
-                '<div class="srv-form-row srv-cols-2">' +
-                  '<div class="srv-field">' +
-                    '<label class="srv-label">Bastion User</label>' +
-                    '<input class="wb-input wb-mono" data-field="bastionUser" value="' + esc(d.bastionUser) + '" placeholder="jump" />' +
-                  '</div>' +
-                  '<div class="srv-field">' +
-                    '<label class="srv-label">ProxyJump 预览</label>' +
-                    '<div class="wb-mono" id="srv-bastion-preview" style="font-size:11.5px;color:var(--text-muted);padding:7px 8px;border-radius:5px;background:var(--bg-card);border:1px solid var(--border-subtle);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>' +
-                  '</div>' +
-                '</div>' +
-              '</div>' +
-            '</div>' +
-          '</div>' +
-        '</div>' +
-
-        '<!-- Card 2: MCP 统一网关与令牌 -->' +
-        '<div class="srv-card" id="srv-card-gateway">' +
-          '<div class="srv-card-head">' +
-            '<h2 class="srv-card-title">' +
-              '<span class="material-symbols-outlined">vpn_lock</span>' +
-              '<span>MCP 统一网关与令牌 (Gateway & Token)</span>' +
-            '</h2>' +
-            '<span class="wb-badge wb-badge-emerald wb-mono" id="srv-gw-proto-badge">' + esc(String(d.gatewayProtocol || 'https').toUpperCase()) + ' / SSE</span>' +
-          '</div>' +
-          '<div class="srv-card-body">' +
-            '<div class="srv-form-row srv-cols-2">' +
-              '<div class="srv-field">' +
-                '<label class="srv-label">网关协议 (Protocol)</label>' +
-                '<div class="srv-segmented" id="srv-proto-segmented">' +
-                  '<button type="button" class="srv-seg-btn' + (d.gatewayProtocol === 'https' ? ' is-active' : '') + '" data-proto="https">HTTPS (TLS)</button>' +
-                  '<button type="button" class="srv-seg-btn' + (d.gatewayProtocol === 'http' ? ' is-active' : '') + '" data-proto="http">HTTP (内网/本地)</button>' +
-                '</div>' +
-              '</div>' +
-              '<div class="srv-field">' +
-                '<label class="srv-label">统一网关端口 (Gateway Port)</label>' +
-                '<input class="wb-input wb-mono" data-field="gatewayPort" type="number" min="1" max="65535" value="' + esc(d.gatewayPort) + '" placeholder="8443" />' +
-              '</div>' +
-            '</div>' +
-            '<div class="srv-field">' +
-              '<div class="srv-label-row">' +
-                '<label class="srv-label">统一网关 Base URL 实时预览</label>' +
-                '<span class="srv-hint wb-mono">MCP 路径: /mcp/&lt;slug&gt;</span>' +
-              '</div>' +
-              '<div class="srv-url-preview">' +
-                '<span class="srv-url-preview-text" id="srv-gateway-preview">' + esc(getGatewayBaseUrl(adapter, eff)) + '</span>' +
-                '<button type="button" class="wb-btn wb-btn-sm wb-btn-ghost" id="srv-copy-baseurl" title="复制 Base URL">' +
-                  '<span class="material-symbols-outlined" style="font-size:14px;">content_copy</span>' +
-                '</button>' +
-              '</div>' +
-            '</div>' +
-            '<div class="srv-field">' +
-              '<div class="srv-label-row">' +
-                '<label class="srv-label">Bearer Token</label>' +
-                '<span class="srv-hint">Authorization: Bearer &lt;token&gt;</span>' +
-              '</div>' +
-              '<div class="srv-input-group">' +
-                '<div class="srv-secret-wrap">' +
-                  '<input class="wb-input wb-mono" id="srv-token-input" data-field="token" type="' + (tokenRevealed ? 'text' : 'password') + '" value="' + esc(d.token) + '" placeholder="mcpr_live_..." />' +
-                  '<button type="button" class="srv-eye-btn" id="srv-toggle-token" title="' + (tokenRevealed ? '隐藏 Token' : '显示 Token') + '">' +
-                    '<span class="material-symbols-outlined" style="font-size:16px;">' + (tokenRevealed ? 'visibility_off' : 'visibility') + '</span>' +
-                  '</button>' +
-                '</div>' +
-                '<button type="button" class="wb-btn" id="srv-gen-token" title="随机生成高强度 Token">' +
-                  '<span class="material-symbols-outlined" style="font-size:15px;">casino</span><span>随机生成 Token</span>' +
-                '</button>' +
-                '<button type="button" class="wb-btn" id="srv-copy-token" title="复制 Token">' +
-                  '<span class="material-symbols-outlined" style="font-size:15px;">content_copy</span><span>复制</span>' +
-                '</button>' +
-              '</div>' +
-            '</div>' +
-            '<div class="srv-switch-row">' +
-              '<div>' +
-                '<div style="font-size:12.5px;font-weight:500;color:var(--text-primary);">CORS 跨域直连开关</div>' +
-                '<div class="srv-hint">开启后，本 HTML 控制台页面可直接与该远端网关通信（发送 Access-Control-Allow-Origin）</div>' +
-              '</div>' +
-              '<button type="button" class="srv-toggle' + (d.corsEnabled ? ' is-on' : '') + '" id="srv-cors-switch" aria-pressed="' + (d.corsEnabled ? 'true' : 'false') + '"></button>' +
-            '</div>' +
-            '<div class="srv-field">' +
-              '<div class="srv-label-row">' +
-                '<label class="srv-label">自定义请求头 (Custom Headers)</label>' +
-                '<span class="srv-hint wb-mono">每行一条 Header: Value</span>' +
-              '</div>' +
-              '<textarea class="wb-textarea wb-mono" rows="2" style="min-height:56px;" data-field="customHeaders" placeholder="X-Relay-Cluster: prod-apac&#10;X-Region: ap-east-1">' + esc(d.customHeaders) + '</textarea>' +
-            '</div>' +
-            '<div class="srv-divider"></div>' +
-            '<div class="srv-subsection-title">' +
-              '<span class="material-symbols-outlined">deployed_code</span>' +
-              '<span>远端部署环境 (Remote Deploy Environment)</span>' +
-            '</div>' +
-            '<div class="srv-form-row srv-cols-2">' +
-              '<div class="srv-field">' +
-                '<label class="srv-label">部署根目录 (deployRoot)</label>' +
-                '<input class="wb-input wb-mono" data-field="deployRoot" value="' + esc(d.deployRoot) + '" placeholder="/opt/mcp-relay" />' +
-              '</div>' +
-              '<div class="srv-field">' +
-                '<label class="srv-label">进程托管方式 (processManager)</label>' +
-                '<select class="wb-select" data-field="processManager">' +
-                  PROCESS_MANAGERS.map(function (pm) {
-                    return '<option value="' + pm.value + '"' + (d.processManager === pm.value ? ' selected' : '') + '>' + esc(pm.label) + '</option>';
-                  }).join('') +
-                '</select>' +
-              '</div>' +
-            '</div>' +
-            '<div class="srv-form-row srv-cols-3">' +
-              '<div class="srv-field">' +
-                '<label class="srv-label">Node 路径</label>' +
-                '<input class="wb-input wb-mono" data-field="nodePath" value="' + esc(d.nodePath) + '" placeholder="/usr/local/bin/node" />' +
-              '</div>' +
-              '<div class="srv-field">' +
-                '<label class="srv-label">Python 路径</label>' +
-                '<input class="wb-input wb-mono" data-field="pythonPath" value="' + esc(d.pythonPath) + '" placeholder="/usr/bin/python3" />' +
-              '</div>' +
-              '<div class="srv-field">' +
-                '<label class="srv-label">uv 路径</label>' +
-                '<input class="wb-input wb-mono" data-field="uvPath" value="' + esc(d.uvPath) + '" placeholder="/root/.local/bin/uv" />' +
-              '</div>' +
-            '</div>' +
-            '<div class="srv-field">' +
-              '<div class="srv-label-row">' +
-                '<label class="srv-label">节点级全局环境变量 (Global Env)</label>' +
-                '<span class="srv-hint wb-mono">每行一条 KEY=VALUE，自动注入该节点所有 MCP</span>' +
-              '</div>' +
-              '<textarea class="wb-textarea wb-mono" rows="3" data-field="globalEnv" placeholder="NODE_ENV=production&#10;LOG_LEVEL=info">' + esc(d.globalEnv) + '</textarea>' +
-            '</div>' +
-          '</div>' +
-          '<div class="srv-card-foot" id="srv-form-footer">' +
-            '<div class="wb-row" style="gap:10px;align-items:center;">' +
-              '<span id="srv-save-status" style="font-size:12px;"></span>' +
-              '<label class="srv-checkbox-label" style="font-size:11.5px;color:var(--text-muted);" title="开启后编辑 0.65 秒自动保存">' +
-                '<input type="checkbox" id="srv-autosave-chk"' + (uiState.autoSave ? ' checked' : '') + ' />' +
-                '<span>自动保存</span>' +
-              '</label>' +
-            '</div>' +
-            '<div class="wb-row" style="gap:8px;">' +
-              '<button type="button" class="wb-btn wb-btn-sm wb-btn-ghost" id="srv-btn-revert">还原</button>' +
-              '<button type="button" class="wb-btn wb-btn-sm wb-btn-primary" id="srv-btn-save">' +
-                '<span class="material-symbols-outlined" style="font-size:15px;">save</span><span>保存配置</span>' +
-              '</button>' +
-            '</div>' +
-          '</div>' +
-        '</div>';
-
-      uiState.renderedFormServerId = server.id;
-
-      // Bind generic data-field inputs/selects/textareas
-      els.cardsTop.querySelectorAll('[data-field]').forEach(function (el) {
+    function bindPanelFormBasics(server) {
+      els.tabPanel.querySelectorAll('[data-field]').forEach(function (el) {
         var field = el.getAttribute('data-field');
         var evt = el.tagName === 'SELECT' ? 'change' : 'input';
         el.addEventListener(evt, function () {
@@ -2749,122 +2658,7 @@
         });
       });
 
-      // Auth mode segmented buttons
-      els.cardsTop.querySelectorAll('#srv-auth-segmented .srv-seg-btn').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var mode = btn.getAttribute('data-auth');
-          els.cardsTop.querySelectorAll('#srv-auth-segmented .srv-seg-btn').forEach(function (b) {
-            b.classList.toggle('is-active', b === btn);
-          });
-          updateDraftField(server.id, 'authType', mode);
-          renderAuthFields();
-        });
-      });
-
-      // Bastion collapse toggle
-      var bastionToggle = els.cardsTop.querySelector('#srv-bastion-toggle');
-      var bastionBody = els.cardsTop.querySelector('#srv-bastion-body');
-      var bastionChevron = els.cardsTop.querySelector('#srv-bastion-chevron');
-      if (bastionToggle) {
-        bastionToggle.addEventListener('click', function () {
-          var next = !uiState.bastionExpanded[server.id];
-          uiState.bastionExpanded[server.id] = next;
-          bastionBody.classList.toggle('is-closed', !next);
-          bastionChevron.textContent = next ? 'expand_less' : 'expand_more';
-        });
-      }
-
-      // Bastion enabled switch
-      var bastionSwitch = els.cardsTop.querySelector('#srv-bastion-switch');
-      if (bastionSwitch) {
-        bastionSwitch.addEventListener('click', function () {
-          var cur = Boolean(ensureDraft(server).data.bastionEnabled);
-          var next = !cur;
-          bastionSwitch.classList.toggle('is-on', next);
-          bastionSwitch.setAttribute('aria-pressed', next ? 'true' : 'false');
-          var pill = els.cardsTop.querySelector('#srv-bastion-pill');
-          if (pill) {
-            pill.className = 'wb-badge ' + (next ? 'wb-badge-cyan' : 'wb-badge-neutral');
-            pill.textContent = next ? '已启用' : '未启用';
-          }
-          updateDraftField(server.id, 'bastionEnabled', next);
-        });
-      }
-
-      // Protocol segmented buttons
-      els.cardsTop.querySelectorAll('#srv-proto-segmented .srv-seg-btn').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var proto = btn.getAttribute('data-proto');
-          els.cardsTop.querySelectorAll('#srv-proto-segmented .srv-seg-btn').forEach(function (b) {
-            b.classList.toggle('is-active', b === btn);
-          });
-          var badge = els.cardsTop.querySelector('#srv-gw-proto-badge');
-          if (badge) badge.textContent = proto.toUpperCase() + ' / SSE';
-          updateDraftField(server.id, 'gatewayProtocol', proto);
-        });
-      });
-
-      // Copy Base URL
-      var copyBaseBtn = els.cardsTop.querySelector('#srv-copy-baseurl');
-      if (copyBaseBtn) {
-        copyBaseBtn.addEventListener('click', function () {
-          var currentEff = getEffectiveServer(getServerById(server.id));
-          safeCopy(ui, getGatewayBaseUrl(adapter, currentEff), '网关 Base URL 已复制');
-        });
-      }
-
-      // Token reveal toggle
-      var toggleTokenBtn = els.cardsTop.querySelector('#srv-toggle-token');
-      var tokenInput = els.cardsTop.querySelector('#srv-token-input');
-      if (toggleTokenBtn && tokenInput) {
-        toggleTokenBtn.addEventListener('click', function () {
-          toggleSecretReveal(server.id, 'token');
-          var rev = isSecretRevealed(server.id, 'token');
-          tokenInput.type = rev ? 'text' : 'password';
-          toggleTokenBtn.title = rev ? '隐藏 Token' : '显示 Token';
-          toggleTokenBtn.querySelector('span').textContent = rev ? 'visibility_off' : 'visibility';
-        });
-      }
-
-      // Generate Token
-      var genTokenBtn = els.cardsTop.querySelector('#srv-gen-token');
-      if (genTokenBtn && tokenInput) {
-        genTokenBtn.addEventListener('click', function () {
-          var curData = ensureDraft(getServerById(server.id)).data;
-          var prefix = curData.env === 'PROD' ? 'mcpr_live_' : (curData.env === 'DEV' ? 'mcpr_dev_' : 'mcpr_stg_');
-          var fresh = genToken(ui, prefix);
-          tokenInput.value = fresh;
-          updateDraftField(server.id, 'token', fresh);
-          safeToast(ui, '已生成新的随机 Bearer Token（记得保存并同步到远端）', 'success');
-        });
-      }
-
-      // Copy Token
-      var copyTokenBtn = els.cardsTop.querySelector('#srv-copy-token');
-      if (copyTokenBtn && tokenInput) {
-        copyTokenBtn.addEventListener('click', function () {
-          if (!tokenInput.value) {
-            safeToast(ui, 'Token 为空，请先输入或随机生成', 'warning');
-            return;
-          }
-          safeCopy(ui, tokenInput.value, 'Bearer Token 已复制');
-        });
-      }
-
-      // CORS toggle switch
-      var corsSwitch = els.cardsTop.querySelector('#srv-cors-switch');
-      if (corsSwitch) {
-        corsSwitch.addEventListener('click', function () {
-          var cur = Boolean(ensureDraft(getServerById(server.id)).data.corsEnabled);
-          var next = !cur;
-          corsSwitch.classList.toggle('is-on', next);
-          corsSwitch.setAttribute('aria-pressed', next ? 'true' : 'false');
-          updateDraftField(server.id, 'corsEnabled', next);
-        });
-      }
-
-      // Auto-save toggle + Save / Revert buttons
-      var autoSaveChk = els.cardsTop.querySelector('#srv-autosave-chk');
+      var autoSaveChk = els.tabPanel.querySelector('#srv-autosave-chk');
       if (autoSaveChk) {
         autoSaveChk.addEventListener('change', function () {
           uiState.autoSave = Boolean(autoSaveChk.checked);
@@ -2878,19 +2672,186 @@
           }
         });
       }
+    }
 
-      var btnRevert = els.cardsTop.querySelector('#srv-btn-revert');
-      var btnSave = els.cardsTop.querySelector('#srv-btn-save');
-      if (btnRevert) btnRevert.addEventListener('click', function () { revertDraft(server.id); });
-      if (btnSave) btnSave.addEventListener('click', function () { saveDraft(server.id); });
+    // ---------------- Tab 1: 基础与 SSH ----------------
+
+    function renderSshTab(server) {
+      var entry = ensureDraft(server);
+      var d = entry.data;
+      var bastionOpen = uiState.bastionExpanded[server.id] !== undefined
+        ? uiState.bastionExpanded[server.id]
+        : Boolean(d.bastionEnabled);
+      uiState.bastionExpanded[server.id] = bastionOpen;
+
+      els.tabPanel.innerHTML =
+        '<div class="srv-panel-card" id="srv-card-ssh">' +
+          '<div class="srv-panel-head">' +
+            '<h2 class="srv-panel-title">SSH 连接与身份认证</h2>' +
+            '<div class="srv-panel-head-right">' +
+              '<span id="srv-save-hint"></span>' +
+              '<label class="srv-checkbox-label" title="开启后编辑 0.65 秒自动保存">' +
+                '<input type="checkbox" id="srv-autosave-chk"' + (uiState.autoSave ? ' checked' : '') + ' />' +
+                '<span>自动保存</span>' +
+              '</label>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="srv-form-row srv-cols-2-1">' +
+            '<div class="srv-field">' +
+              '<label class="srv-label">Host IP / 域名</label>' +
+              '<input class="wb-input wb-mono" data-field="host" value="' + esc(d.host) + '" placeholder="103.214.88.12" />' +
+            '</div>' +
+            '<div class="srv-field">' +
+              '<label class="srv-label">SSH Port</label>' +
+              '<input class="wb-input wb-mono" data-field="sshPort" type="number" min="1" max="65535" value="' + esc(d.sshPort) + '" />' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="srv-form-row srv-cols-2">' +
+            '<div class="srv-field">' +
+              '<label class="srv-label">Username</label>' +
+              '<input class="wb-input wb-mono" data-field="sshUser" value="' + esc(d.sshUser) + '" placeholder="root" />' +
+            '</div>' +
+            '<div class="srv-field">' +
+              '<label class="srv-label">连接超时 (ms)</label>' +
+              '<input class="wb-input wb-mono" data-field="connectTimeoutMs" type="number" min="500" max="120000" step="500" value="' + esc(d.connectTimeoutMs) + '" />' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="srv-field">' +
+            '<label class="srv-label">Auth Mode</label>' +
+            '<div class="srv-segmented" id="srv-auth-segmented">' +
+              '<button type="button" class="srv-seg-btn' + (d.authType === 'key' ? ' is-active' : '') + '" data-auth="key">SSH Key</button>' +
+              '<button type="button" class="srv-seg-btn' + (d.authType === 'password' ? ' is-active' : '') + '" data-auth="password">Password</button>' +
+              '<button type="button" class="srv-seg-btn' + (d.authType === 'agent' ? ' is-active' : '') + '" data-auth="agent">Agent</button>' +
+            '</div>' +
+          '</div>' +
+
+          '<div id="srv-auth-fields"></div>' +
+
+          '<div class="srv-divider"></div>' +
+
+          '<div class="srv-subsection-title">' +
+            '<span class="material-symbols-outlined">badge</span>' +
+            '<span>节点基础信息</span>' +
+          '</div>' +
+
+          '<div class="srv-form-row srv-cols-2-1">' +
+            '<div class="srv-field">' +
+              '<label class="srv-label">节点名称</label>' +
+              '<input class="wb-input wb-mono" data-field="name" value="' + esc(d.name) + '" placeholder="prod-hk-01" />' +
+            '</div>' +
+            '<div class="srv-field">' +
+              '<label class="srv-label">环境标签</label>' +
+              '<select class="wb-select" data-field="env">' +
+                ENV_OPTIONS.map(function (ev) {
+                  return '<option value="' + ev + '"' + (d.env === ev ? ' selected' : '') + '>' + ev + '</option>';
+                }).join('') +
+              '</select>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="srv-form-row srv-cols-2">' +
+            '<div class="srv-field">' +
+              '<label class="srv-label">区域 / 机房</label>' +
+              '<input class="wb-input" data-field="region" value="' + esc(d.region) + '" placeholder="ap-east-1 (香港)" />' +
+            '</div>' +
+            '<div class="srv-field">' +
+              '<label class="srv-label">节点说明</label>' +
+              '<input class="wb-input" data-field="description" value="' + esc(d.description) + '" placeholder="承载核心检索与代码 MCP" />' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="srv-collapse" id="srv-bastion-box">' +
+            '<button type="button" class="srv-collapse-trigger" id="srv-bastion-toggle">' +
+              '<span style="display:inline-flex;align-items:center;gap:8px;">' +
+                '<span class="material-symbols-outlined" style="font-size:16px;color:var(--accent);">route</span>' +
+                '<span>跳板机 / Bastion Jump Host 配置</span>' +
+                '<span class="wb-badge ' + (d.bastionEnabled ? 'wb-badge-cyan' : 'wb-badge-neutral') + '" id="srv-bastion-pill">' + (d.bastionEnabled ? '已启用' : '未启用') + '</span>' +
+              '</span>' +
+              '<span class="material-symbols-outlined" id="srv-bastion-chevron" style="font-size:18px;">' + (bastionOpen ? 'expand_less' : 'expand_more') + '</span>' +
+            '</button>' +
+            '<div class="srv-collapse-body' + (bastionOpen ? '' : ' is-closed') + '" id="srv-bastion-body">' +
+              '<div class="srv-switch-row">' +
+                '<div>' +
+                  '<div style="font-size:12.5px;font-weight:500;color:var(--text-primary);">启用 ProxyJump 跳板机</div>' +
+                  '<div class="srv-hint">通过中转堡垒机访问内网目标服务器</div>' +
+                '</div>' +
+                '<button type="button" class="srv-toggle' + (d.bastionEnabled ? ' is-on' : '') + '" id="srv-bastion-switch" aria-pressed="' + (d.bastionEnabled ? 'true' : 'false') + '"></button>' +
+              '</div>' +
+              '<div class="srv-form-row srv-cols-2-1">' +
+                '<div class="srv-field">' +
+                  '<label class="srv-label">Bastion Host</label>' +
+                  '<input class="wb-input wb-mono" data-field="bastionHost" value="' + esc(d.bastionHost) + '" placeholder="jump.internal.example.com" />' +
+                '</div>' +
+                '<div class="srv-field">' +
+                  '<label class="srv-label">Port</label>' +
+                  '<input class="wb-input wb-mono" data-field="bastionPort" type="number" min="1" max="65535" value="' + esc(d.bastionPort) + '" />' +
+                '</div>' +
+              '</div>' +
+              '<div class="srv-form-row srv-cols-2">' +
+                '<div class="srv-field">' +
+                  '<label class="srv-label">Bastion User</label>' +
+                  '<input class="wb-input wb-mono" data-field="bastionUser" value="' + esc(d.bastionUser) + '" placeholder="jump" />' +
+                '</div>' +
+                '<div class="srv-field">' +
+                  '<label class="srv-label">ProxyJump 预览</label>' +
+                  '<div class="wb-mono" id="srv-bastion-preview" style="height:40px;display:flex;align-items:center;font-size:12px;color:var(--text-muted);padding:0 12px;border-radius:8px;background:var(--bg-card);border:1px solid var(--border-subtle);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+      bindPanelFormBasics(server);
+
+      els.tabPanel.querySelectorAll('#srv-auth-segmented .srv-seg-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var mode = btn.getAttribute('data-auth');
+          els.tabPanel.querySelectorAll('#srv-auth-segmented .srv-seg-btn').forEach(function (b) {
+            b.classList.toggle('is-active', b === btn);
+          });
+          updateDraftField(server.id, 'authType', mode);
+          renderAuthFields();
+        });
+      });
+
+      var bastionToggle = els.tabPanel.querySelector('#srv-bastion-toggle');
+      var bastionBody = els.tabPanel.querySelector('#srv-bastion-body');
+      var bastionChevron = els.tabPanel.querySelector('#srv-bastion-chevron');
+      if (bastionToggle) {
+        bastionToggle.addEventListener('click', function () {
+          var next = !uiState.bastionExpanded[server.id];
+          uiState.bastionExpanded[server.id] = next;
+          bastionBody.classList.toggle('is-closed', !next);
+          bastionChevron.textContent = next ? 'expand_less' : 'expand_more';
+        });
+      }
+
+      var bastionSwitch = els.tabPanel.querySelector('#srv-bastion-switch');
+      if (bastionSwitch) {
+        bastionSwitch.addEventListener('click', function () {
+          var cur = Boolean(ensureDraft(server).data.bastionEnabled);
+          var next = !cur;
+          bastionSwitch.classList.toggle('is-on', next);
+          bastionSwitch.setAttribute('aria-pressed', next ? 'true' : 'false');
+          var pill = els.tabPanel.querySelector('#srv-bastion-pill');
+          if (pill) {
+            pill.className = 'wb-badge ' + (next ? 'wb-badge-cyan' : 'wb-badge-neutral');
+            pill.textContent = next ? '已启用' : '未启用';
+          }
+          updateDraftField(server.id, 'bastionEnabled', next);
+        });
+      }
 
       renderAuthFields();
       syncBastionPreview();
-      syncCardFooterState();
+      syncSaveHint();
     }
 
     function renderAuthFields() {
-      var authContainer = els.cardsTop.querySelector('#srv-auth-fields');
+      var authContainer = els.tabPanel.querySelector('#srv-auth-fields');
       var server = getServerById(uiState.selectedServerId);
       if (!authContainer || !server) return;
       var d = ensureDraft(server).data;
@@ -2901,38 +2862,39 @@
         var summary = summarizePrivateKey(d.sshPrivateKey);
 
         authContainer.innerHTML =
-          '<div class="srv-field">' +
-            '<div class="srv-label-row">' +
-              '<label class="srv-label">SSH Private Key (.pem / ed25519 / RSA)</label>' +
-              '<div class="wb-row" style="gap:6px;align-items:center;">' +
-                (summary.fingerprint ? '<span class="wb-mono" style="font-size:10.5px;color:var(--emerald);">' + esc(summary.fingerprint) + '</span>' : '') +
-                '<input type="file" id="srv-key-file-input" style="display:none;" accept=".pem,.key,.ppk,text/plain,*/*" />' +
-                '<button type="button" class="wb-btn wb-btn-sm wb-btn-ghost" id="srv-load-key-file" style="padding:2px 7px;font-size:11px;">' +
-                  '<span class="material-symbols-outlined" style="font-size:14px;">upload_file</span><span>导入私钥文件</span>' +
-                '</button>' +
-                '<button type="button" class="wb-btn wb-btn-sm wb-btn-ghost" id="srv-toggle-key-vis" style="padding:2px 7px;font-size:11px;">' +
-                  '<span class="material-symbols-outlined" style="font-size:14px;">' + (keyRevealed ? 'visibility_off' : 'visibility') + '</span>' +
-                  '<span>' + (keyRevealed ? '隐藏' : '显示 / 编辑') + '</span>' +
+          '<div style="display:flex;flex-direction:column;gap:20px;">' +
+            '<div class="srv-field">' +
+              '<div class="srv-label-row">' +
+                '<label class="srv-label">Private Key (.pem / ed25519 / RSA)</label>' +
+                '<div class="wb-row" style="gap:8px;align-items:center;">' +
+                  (summary.fingerprint ? '<span class="wb-mono" style="font-size:11.5px;color:var(--emerald);">' + esc(summary.fingerprint) + '</span>' : '') +
+                  '<input type="file" id="srv-key-file-input" style="display:none;" accept=".pem,.key,.ppk,text/plain,*/*" />' +
+                  '<button type="button" class="wb-btn wb-btn-sm wb-btn-ghost" id="srv-load-key-file" style="height:26px;padding:0 8px;font-size:11.5px;">' +
+                    '<span class="material-symbols-outlined" style="font-size:14px;">upload_file</span><span>导入 .pem</span>' +
+                  '</button>' +
+                  '<button type="button" class="wb-btn wb-btn-sm wb-btn-ghost" id="srv-toggle-key-vis" style="height:26px;padding:0 8px;font-size:11.5px;">' +
+                    '<span class="material-symbols-outlined" style="font-size:14px;">' + (keyRevealed ? 'visibility_off' : 'visibility') + '</span>' +
+                    '<span>' + (keyRevealed ? '收起' : '编辑') + '</span>' +
+                  '</button>' +
+                '</div>' +
+              '</div>' +
+              (keyRevealed
+                ? '<textarea class="wb-textarea wb-mono" id="srv-key-textarea" rows="4" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;...&#10;-----END OPENSSH PRIVATE KEY-----">' + esc(d.sshPrivateKey) + '</textarea>'
+                : '<div class="srv-key-masked-box" title="' + esc(summary.label) + '">' +
+                    (summary.empty
+                      ? '<span class="srv-key-empty-hint">未配置私钥 — 点击右侧「编辑」粘贴或导入 .pem 文件</span>'
+                      : '<span class="srv-key-dots">••••••••••••••••••••••••••••••••••••••••</span>') +
+                    '<button type="button" class="wb-btn wb-btn-sm wb-btn-ghost" id="srv-reveal-key-inline" style="height:26px;padding:0 8px;font-size:11.5px;flex-shrink:0;">' + (summary.empty ? '粘贴私钥' : '编辑私钥') + '</button>' +
+                  '</div>') +
+            '</div>' +
+            '<div class="srv-field">' +
+              '<label class="srv-label">私钥口令 Passphrase（可选）</label>' +
+              '<div class="srv-secret-wrap">' +
+                '<input class="wb-input wb-mono" id="srv-passphrase-input" type="' + (passRevealed ? 'text' : 'password') + '" value="' + esc(d.sshPassphrase) + '" placeholder="若私钥未加密可留空" />' +
+                '<button type="button" class="srv-eye-btn" id="srv-toggle-passphrase" title="' + (passRevealed ? '隐藏口令' : '显示口令') + '">' +
+                  '<span class="material-symbols-outlined" style="font-size:16px;">' + (passRevealed ? 'visibility_off' : 'visibility') + '</span>' +
                 '</button>' +
               '</div>' +
-            '</div>' +
-            (keyRevealed
-              ? '<textarea class="wb-textarea wb-mono" id="srv-key-textarea" rows="4" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;...&#10;-----END OPENSSH PRIVATE KEY-----">' + esc(d.sshPrivateKey) + '</textarea>'
-              : '<div class="srv-key-masked-box">' +
-                  '<div class="srv-key-masked-preview">' +
-                    '<span style="color:var(--text-primary);font-size:11.5px;">' + esc(summary.label) + '</span>' +
-                    '<span class="srv-key-dots">' + (summary.empty ? '点击右侧「显示 / 编辑」粘贴私钥或导入 .pem 文件' : '••••••••••••••••••••••••••••••••••••••••••••') + '</span>' +
-                  '</div>' +
-                  '<button type="button" class="wb-btn wb-btn-sm" id="srv-reveal-key-inline">编辑私钥</button>' +
-                '</div>') +
-          '</div>' +
-          '<div class="srv-field" style="margin-top:8px;">' +
-            '<label class="srv-label">私钥口令 Passphrase（可选）</label>' +
-            '<div class="srv-secret-wrap">' +
-              '<input class="wb-input wb-mono" id="srv-passphrase-input" type="' + (passRevealed ? 'text' : 'password') + '" value="' + esc(d.sshPassphrase) + '" placeholder="若私钥未加密可留空" />' +
-              '<button type="button" class="srv-eye-btn" id="srv-toggle-passphrase" title="' + (passRevealed ? '隐藏口令' : '显示口令') + '">' +
-                '<span class="material-symbols-outlined" style="font-size:16px;">' + (passRevealed ? 'visibility_off' : 'visibility') + '</span>' +
-              '</button>' +
             '</div>' +
           '</div>';
 
@@ -3035,20 +2997,19 @@
         return;
       }
 
-      // SSH Agent mode
       var bridgeUrl = getSettings().sshBridgeUrl || 'http://127.0.0.1:17320';
       authContainer.innerHTML =
         '<div class="srv-agent-callout">' +
           '<span class="material-symbols-outlined">verified_user</span>' +
           '<div>' +
-            '<div style="color:var(--text-primary);font-weight:500;margin-bottom:2px;">SSH Agent Forwarding 模式（零密钥落盘）</div>' +
+            '<div style="color:var(--text-primary);font-weight:500;margin-bottom:3px;">SSH Agent Forwarding 模式（零密钥落盘）</div>' +
             '<div>自动复用本机 <code class="wb-mono">SSH_AUTH_SOCK</code> / Pageant 密钥代理（或通过本地 SSH Bridge <code class="wb-mono">' + esc(bridgeUrl) + '</code> 转发认证），不在浏览器存储私钥。</div>' +
           '</div>' +
         '</div>';
     }
 
     function syncBastionPreview() {
-      var preview = els.cardsTop.querySelector('#srv-bastion-preview');
+      var preview = els.tabPanel.querySelector('#srv-bastion-preview');
       var server = getServerById(uiState.selectedServerId);
       if (!preview || !server) return;
       var d = ensureDraft(server).data;
@@ -3062,40 +3023,224 @@
       preview.textContent = 'ssh -J ' + bUser + '@' + bHost + ':' + bPort;
     }
 
-    function syncCardFooterState() {
-      var statusEl = els.cardsTop.querySelector('#srv-save-status');
-      var revBtn = els.cardsTop.querySelector('#srv-btn-revert');
-      var savBtn = els.cardsTop.querySelector('#srv-btn-save');
-      var server = getServerById(uiState.selectedServerId);
-      if (!statusEl || !server) return;
+    // ---------------- Tab 2: 网关与令牌 ----------------
+
+    function renderGatewayTab(server) {
       var entry = ensureDraft(server);
-      if (entry.dirty) {
-        statusEl.innerHTML = '<span style="color:var(--amber);display:inline-flex;align-items:center;gap:5px;"><span class="srv-dirty-dot"></span>存在未保存更改</span>';
-        if (revBtn) revBtn.disabled = false;
-        if (savBtn) savBtn.disabled = false;
-      } else {
-        var note = uiState.lastAutoSavedText || '配置已同步';
-        statusEl.innerHTML = '<span style="color:var(--emerald);display:inline-flex;align-items:center;gap:5px;"><span class="material-symbols-outlined" style="font-size:15px;">check_circle</span>' + esc(note) + '</span>';
-        if (revBtn) revBtn.disabled = true;
-        if (savBtn) savBtn.disabled = true;
+      var d = entry.data;
+      var eff = getEffectiveServer(server);
+      var tokenRevealed = isSecretRevealed(server.id, 'token');
+
+      els.tabPanel.innerHTML =
+        '<div class="srv-panel-card" id="srv-card-gateway">' +
+          '<div class="srv-panel-head">' +
+            '<h2 class="srv-panel-title">MCP 统一网关与令牌</h2>' +
+            '<div class="srv-panel-head-right">' +
+              '<span id="srv-save-hint"></span>' +
+              '<label class="srv-checkbox-label" title="开启后编辑 0.65 秒自动保存">' +
+                '<input type="checkbox" id="srv-autosave-chk"' + (uiState.autoSave ? ' checked' : '') + ' />' +
+                '<span>自动保存</span>' +
+              '</label>' +
+              '<span class="wb-badge wb-badge-emerald wb-mono" id="srv-gw-proto-badge">' + esc(String(d.gatewayProtocol || 'https').toUpperCase()) + ' / SSE</span>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="srv-form-row srv-cols-2">' +
+            '<div class="srv-field">' +
+              '<label class="srv-label">网关协议 (Protocol)</label>' +
+              '<div class="srv-segmented" id="srv-proto-segmented">' +
+                '<button type="button" class="srv-seg-btn' + (d.gatewayProtocol === 'https' ? ' is-active' : '') + '" data-proto="https">HTTPS (TLS)</button>' +
+                '<button type="button" class="srv-seg-btn' + (d.gatewayProtocol === 'http' ? ' is-active' : '') + '" data-proto="http">HTTP (内网/本地)</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="srv-field">' +
+              '<label class="srv-label">统一网关端口 (Gateway Port)</label>' +
+              '<input class="wb-input wb-mono" data-field="gatewayPort" type="number" min="1" max="65535" value="' + esc(d.gatewayPort) + '" placeholder="8443" />' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="srv-field">' +
+            '<div class="srv-label-row">' +
+              '<label class="srv-label">统一网关 Base URL 实时预览</label>' +
+              '<span class="srv-hint wb-mono">MCP 路径: /mcp/&lt;slug&gt;</span>' +
+            '</div>' +
+            '<div class="srv-url-preview">' +
+              '<span class="srv-url-preview-text" id="srv-gateway-preview">' + esc(getGatewayBaseUrl(adapter, eff)) + '</span>' +
+              '<button type="button" class="wb-btn wb-btn-sm wb-btn-ghost" id="srv-copy-baseurl" title="复制 Base URL">' +
+                '<span class="material-symbols-outlined" style="font-size:15px;">content_copy</span>' +
+              '</button>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="srv-field">' +
+            '<div class="srv-label-row">' +
+              '<label class="srv-label">Bearer Token</label>' +
+              '<span class="srv-hint wb-mono">Authorization: Bearer &lt;token&gt;</span>' +
+            '</div>' +
+            '<div class="srv-input-group">' +
+              '<div class="srv-secret-wrap">' +
+                '<input class="wb-input wb-mono" id="srv-token-input" data-field="token" type="' + (tokenRevealed ? 'text' : 'password') + '" value="' + esc(d.token) + '" placeholder="mcpr_live_..." />' +
+                '<button type="button" class="srv-eye-btn" id="srv-toggle-token" title="' + (tokenRevealed ? '隐藏 Token' : '显示 Token') + '">' +
+                  '<span class="material-symbols-outlined" style="font-size:16px;">' + (tokenRevealed ? 'visibility_off' : 'visibility') + '</span>' +
+                '</button>' +
+              '</div>' +
+              '<button type="button" class="wb-btn" id="srv-gen-token" title="随机生成高强度 Token">' +
+                '<span class="material-symbols-outlined" style="font-size:15px;">casino</span><span>随机生成</span>' +
+              '</button>' +
+              '<button type="button" class="wb-btn" id="srv-copy-token" title="复制 Token">' +
+                '<span class="material-symbols-outlined" style="font-size:15px;">content_copy</span><span>复制</span>' +
+              '</button>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="srv-switch-row">' +
+            '<div>' +
+              '<div style="font-size:13px;font-weight:500;color:var(--text-primary);">CORS 跨域直连开关</div>' +
+              '<div class="srv-hint">开启后，本 HTML 控制台页面可直接与该远端网关通信（Access-Control-Allow-Origin）</div>' +
+            '</div>' +
+            '<button type="button" class="srv-toggle' + (d.corsEnabled ? ' is-on' : '') + '" id="srv-cors-switch" aria-pressed="' + (d.corsEnabled ? 'true' : 'false') + '"></button>' +
+          '</div>' +
+
+          '<div class="srv-field">' +
+            '<div class="srv-label-row">' +
+              '<label class="srv-label">自定义请求头 (Custom Headers)</label>' +
+              '<span class="srv-hint wb-mono">每行一条 Header: Value</span>' +
+            '</div>' +
+            '<textarea class="wb-textarea wb-mono" rows="2" style="min-height:64px;" data-field="customHeaders" placeholder="X-Relay-Cluster: prod-apac&#10;X-Region: ap-east-1">' + esc(d.customHeaders) + '</textarea>' +
+          '</div>' +
+
+          '<div class="srv-divider"></div>' +
+
+          '<div class="srv-subsection-title">' +
+            '<span class="material-symbols-outlined">deployed_code</span>' +
+            '<span>远端部署环境 (Remote Deploy Environment)</span>' +
+          '</div>' +
+
+          '<div class="srv-form-row srv-cols-2">' +
+            '<div class="srv-field">' +
+              '<label class="srv-label">部署根目录 (deployRoot)</label>' +
+              '<input class="wb-input wb-mono" data-field="deployRoot" value="' + esc(d.deployRoot) + '" placeholder="/opt/mcp-relay" />' +
+            '</div>' +
+            '<div class="srv-field">' +
+              '<label class="srv-label">进程托管方式 (processManager)</label>' +
+              '<select class="wb-select" data-field="processManager">' +
+                PROCESS_MANAGERS.map(function (pm) {
+                  return '<option value="' + pm.value + '"' + (d.processManager === pm.value ? ' selected' : '') + '>' + esc(pm.label) + '</option>';
+                }).join('') +
+              '</select>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="srv-form-row srv-cols-3">' +
+            '<div class="srv-field">' +
+              '<label class="srv-label">Node 路径</label>' +
+              '<input class="wb-input wb-mono" data-field="nodePath" value="' + esc(d.nodePath) + '" placeholder="/usr/local/bin/node" />' +
+            '</div>' +
+            '<div class="srv-field">' +
+              '<label class="srv-label">Python 路径</label>' +
+              '<input class="wb-input wb-mono" data-field="pythonPath" value="' + esc(d.pythonPath) + '" placeholder="/usr/bin/python3" />' +
+            '</div>' +
+            '<div class="srv-field">' +
+              '<label class="srv-label">uv 路径</label>' +
+              '<input class="wb-input wb-mono" data-field="uvPath" value="' + esc(d.uvPath) + '" placeholder="/root/.local/bin/uv" />' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="srv-field">' +
+            '<div class="srv-label-row">' +
+              '<label class="srv-label">节点级全局环境变量 (Global Env)</label>' +
+              '<span class="srv-hint wb-mono">每行一条 KEY=VALUE，自动注入该节点所有 MCP</span>' +
+            '</div>' +
+            '<textarea class="wb-textarea wb-mono" rows="3" data-field="globalEnv" placeholder="NODE_ENV=production&#10;LOG_LEVEL=info">' + esc(d.globalEnv) + '</textarea>' +
+          '</div>' +
+        '</div>';
+
+      bindPanelFormBasics(server);
+
+      els.tabPanel.querySelectorAll('#srv-proto-segmented .srv-seg-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var proto = btn.getAttribute('data-proto');
+          els.tabPanel.querySelectorAll('#srv-proto-segmented .srv-seg-btn').forEach(function (b) {
+            b.classList.toggle('is-active', b === btn);
+          });
+          var badge = els.tabPanel.querySelector('#srv-gw-proto-badge');
+          if (badge) badge.textContent = proto.toUpperCase() + ' / SSE';
+          updateDraftField(server.id, 'gatewayProtocol', proto);
+        });
+      });
+
+      var copyBaseBtn = els.tabPanel.querySelector('#srv-copy-baseurl');
+      if (copyBaseBtn) {
+        copyBaseBtn.addEventListener('click', function () {
+          var currentEff = getEffectiveServer(getServerById(server.id));
+          safeCopy(ui, getGatewayBaseUrl(adapter, currentEff), '网关 Base URL 已复制');
+        });
       }
+
+      var toggleTokenBtn = els.tabPanel.querySelector('#srv-toggle-token');
+      var tokenInput = els.tabPanel.querySelector('#srv-token-input');
+      if (toggleTokenBtn && tokenInput) {
+        toggleTokenBtn.addEventListener('click', function () {
+          toggleSecretReveal(server.id, 'token');
+          var rev = isSecretRevealed(server.id, 'token');
+          tokenInput.type = rev ? 'text' : 'password';
+          toggleTokenBtn.title = rev ? '隐藏 Token' : '显示 Token';
+          toggleTokenBtn.querySelector('span').textContent = rev ? 'visibility_off' : 'visibility';
+        });
+      }
+
+      var genTokenBtn = els.tabPanel.querySelector('#srv-gen-token');
+      if (genTokenBtn && tokenInput) {
+        genTokenBtn.addEventListener('click', function () {
+          var curData = ensureDraft(getServerById(server.id)).data;
+          var prefix = curData.env === 'PROD' ? 'mcpr_live_' : (curData.env === 'DEV' ? 'mcpr_dev_' : 'mcpr_stg_');
+          var fresh = genToken(ui, prefix);
+          tokenInput.value = fresh;
+          updateDraftField(server.id, 'token', fresh);
+          safeToast(ui, '已生成新的随机 Bearer Token（记得保存并同步到远端）', 'success');
+        });
+      }
+
+      var copyTokenBtn = els.tabPanel.querySelector('#srv-copy-token');
+      if (copyTokenBtn && tokenInput) {
+        copyTokenBtn.addEventListener('click', function () {
+          if (!tokenInput.value) {
+            safeToast(ui, 'Token 为空，请先输入或随机生成', 'warning');
+            return;
+          }
+          safeCopy(ui, tokenInput.value, 'Bearer Token 已复制');
+        });
+      }
+
+      var corsSwitch = els.tabPanel.querySelector('#srv-cors-switch');
+      if (corsSwitch) {
+        corsSwitch.addEventListener('click', function () {
+          var cur = Boolean(ensureDraft(getServerById(server.id)).data.corsEnabled);
+          var next = !cur;
+          corsSwitch.classList.toggle('is-on', next);
+          corsSwitch.setAttribute('aria-pressed', next ? 'true' : 'false');
+          updateDraftField(server.id, 'corsEnabled', next);
+        });
+      }
+
+      syncSaveHint();
     }
 
     function syncGatewayPreviewAndScript() {
       var server = getServerById(uiState.selectedServerId);
       if (!server) return;
       var eff = getEffectiveServer(server);
-      var gwPreview = els.cardsTop.querySelector('#srv-gateway-preview');
+      var gwPreview = els.tabPanel.querySelector('#srv-gateway-preview');
       if (gwPreview) {
         gwPreview.textContent = getGatewayBaseUrl(adapter, eff);
       }
-      var codeEl = els.cardBootstrap.querySelector('#srv-bootstrap-code');
+      var codeEl = els.tabPanel.querySelector('#srv-bootstrap-code');
       if (codeEl) {
         codeEl.textContent = getBootstrapScript(adapter, eff, getBootstrapMethod(server));
       }
     }
 
-    // ---------------- Card 3: Bootstrap Remote Agent ----------------
+    // ---------------- Tab 3: 节点初始化 Bootstrap ----------------
 
     function renderBootstrapRuntimePills(server) {
       var rt = (server && server.runtimes) || {};
@@ -3106,11 +3251,11 @@
       var bridgeOk = rt.bridge === 'ready' || rt.bridge === true || server.agentState === 'ready';
 
       var pills = [
-        { label: nodeVer ? ('Node ' + nodeVer) : 'Node 未检测', ok: Boolean(nodeVer), cls: nodeVer ? 'is-ok' : '' },
-        { label: pyVer ? ('Python ' + pyVer) : 'Python 未检测', ok: Boolean(pyVer), cls: pyVer ? 'is-ok' : '' },
-        { label: uvVer ? ('uv ' + uvVer) : 'uv 未检测', ok: Boolean(uvVer), cls: uvVer ? 'is-ok' : '' },
-        { label: dockerVer ? ('Docker ' + dockerVer) : 'Docker 未检测', ok: Boolean(dockerVer), cls: dockerVer ? 'is-ok' : '' },
-        { label: bridgeOk ? 'stdio-bridge ready' : 'stdio-bridge 待初始化', ok: bridgeOk, cls: bridgeOk ? 'is-bridge' : '' }
+        { label: nodeVer ? ('Node ' + nodeVer) : 'Node 未检测', cls: nodeVer ? 'is-ok' : '' },
+        { label: pyVer ? ('Python ' + pyVer) : 'Python 未检测', cls: pyVer ? 'is-ok' : '' },
+        { label: uvVer ? ('uv ' + uvVer) : 'uv 未检测', cls: uvVer ? 'is-ok' : '' },
+        { label: dockerVer ? ('Docker ' + dockerVer) : 'Docker 未检测', cls: dockerVer ? 'is-ok' : '' },
+        { label: bridgeOk ? 'stdio-bridge ready' : 'stdio-bridge 待初始化', cls: bridgeOk ? 'is-bridge' : '' }
       ];
 
       return pills.map(function (p) {
@@ -3143,9 +3288,9 @@
             '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
               '<span class="material-symbols-outlined' + spin + '" style="font-size:16px;color:' + color + ';">' + icon + '</span>' +
               '<span style="color:var(--text-primary);font-weight:500;">' + esc(step.label) + '</span>' +
-              (step.detail ? '<span class="wb-mono" style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(step.detail) + '</span>' : '') +
+              (step.detail ? '<span class="wb-mono" style="font-size:11.5px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(step.detail) + '</span>' : '') +
             '</div>' +
-            (step.durationMs != null ? '<span class="wb-mono" style="font-size:11px;color:var(--text-secondary);">' + esc(step.durationMs) + 'ms</span>' : '') +
+            (step.durationMs != null ? '<span class="wb-mono" style="font-size:11.5px;color:var(--text-secondary);">' + esc(step.durationMs) + 'ms</span>' : '') +
           '</div>'
         );
       }).join('');
@@ -3157,9 +3302,7 @@
       return '<div class="srv-step-list">' + stepsHtml + errHtml + '</div>';
     }
 
-    function renderBootstrapCard() {
-      var server = getServerById(uiState.selectedServerId);
-      if (!server) return;
+    function renderBootstrapTab(server) {
       var eff = getEffectiveServer(server);
       var method = getBootstrapMethod(server);
       var methodObj = BOOTSTRAP_METHODS.find(function (m) { return m.id === method; }) || BOOTSTRAP_METHODS[0];
@@ -3172,103 +3315,97 @@
             '<span class="material-symbols-outlined">warning_amber</span>' +
             '<div>' +
               '<strong>' + (server.agentState === 'bare' ? '该节点为全新裸机（尚未初始化 Agent）' : '该节点当前离线或 Agent 未响应') + '</strong>' +
-              '<p>远端服务器需要运行轻量守护进程 <code class="wb-mono">mcp-relay-agent</code>，才能在统一网关端口完成三件事：<b>① 接收本地 MCP 上传与依赖安装</b>、<b>② 托管子进程与实时日志采集</b>、<b>③ 自动将本地 stdio MCP 桥接为 Streamable HTTP / SSE</b> 供客户端直连。</p>' +
+              '<p>远端服务器需要运行轻量守护进程 <code class="wb-mono">mcp-relay-agent</code>，完成本地 MCP 上传与依赖安装、子进程托管与实时日志采集，以及 <code class="wb-mono">stdio → Streamable HTTP / SSE</code> 协议桥接。</p>' +
             '</div>' +
           '</div>'
         : '';
 
-      els.cardBootstrap.innerHTML =
-        '<div class="srv-card" id="srv-bootstrap-inner">' +
-          '<div class="srv-card-head">' +
-            '<h2 class="srv-card-title">' +
-              '<span class="material-symbols-outlined">terminal</span>' +
-              '<span>远程节点初始化 (Bootstrap Remote Agent)</span>' +
-            '</h2>' +
+      els.tabPanel.innerHTML =
+        '<div class="srv-panel-card" id="srv-bootstrap-inner">' +
+          '<div class="srv-panel-head">' +
+            '<h2 class="srv-panel-title">远程节点初始化 (Bootstrap Remote Agent)</h2>' +
             '<div class="srv-runtime-pills" id="srv-runtime-pills">' + renderBootstrapRuntimePills(server) + '</div>' +
           '</div>' +
-          '<div class="srv-card-body">' +
-            bareCallout +
-            '<div class="srv-method-tabs" id="srv-bootstrap-tabs">' +
-              BOOTSTRAP_METHODS.map(function (m) {
-                var active = m.id === method ? ' is-active' : '';
-                return (
-                  '<button type="button" class="srv-method-tab' + active + '" data-method="' + m.id + '">' +
-                    '<span class="material-symbols-outlined" style="font-size:15px;">' + m.icon + '</span>' +
-                    '<span>' + esc(m.label) + '</span>' +
-                  '</button>'
-                );
-              }).join('') +
-            '</div>' +
-            '<div class="srv-code-shell">' +
-              '<div class="srv-code-toolbar">' +
-                '<span class="srv-code-filename" id="srv-bootstrap-filename">' + esc(methodObj.filename) + ' · 实时联动上方网关与令牌参数</span>' +
-                '<div class="wb-row" style="gap:6px;">' +
-                  '<button type="button" class="wb-btn wb-btn-sm" id="srv-copy-script">' +
-                    '<span class="material-symbols-outlined" style="font-size:14px;">content_copy</span><span>复制脚本</span>' +
-                  '</button>' +
-                  '<button type="button" class="wb-btn wb-btn-sm" id="srv-download-script">' +
-                    '<span class="material-symbols-outlined" style="font-size:14px;">download</span><span>下载 bootstrap.sh</span>' +
-                  '</button>' +
-                '</div>' +
-              '</div>' +
-              '<pre class="srv-code-pre" id="srv-bootstrap-code">' + esc(script) + '</pre>' +
-            '</div>' +
-            '<div class="srv-bootstrap-actions">' +
-              '<div class="wb-row" style="gap:8px;flex-wrap:wrap;">' +
-                '<button type="button" class="wb-btn wb-btn-primary wb-btn-sm" id="srv-run-bootstrap"' + (run.running ? ' disabled' : '') + '>' +
-                  '<span class="material-symbols-outlined' + (run.running ? ' srv-spin' : '') + '" style="font-size:15px;">' + (run.running ? 'progress_activity' : 'rocket_launch') + '</span>' +
-                  '<span>' + (run.running ? '正在初始化并握手验证...' : (server.agentState === 'ready' ? '更新 Agent / 重新验证握手' : '执行初始化 / 验证 Agent 握手')) + '</span>' +
-                '</button>' +
-                '<button type="button" class="wb-btn wb-btn-ghost wb-btn-sm" id="srv-open-console">' +
-                  '<span class="material-symbols-outlined" style="font-size:15px;">terminal</span><span>打开底部日志抽屉</span>' +
-                '</button>' +
-              '</div>' +
-              '<span class="srv-hint wb-mono" id="srv-bootstrap-mode-hint">' +
-                (getSettings().connectionMode === 'live'
-                  ? 'Live 模式：请先在远端运行脚本，再点击按钮执行真实握手验证'
-                  : 'Mock 模式：点击后模拟完整远端初始化流并将节点置为 Agent Ready') +
-              '</span>' +
-            '</div>' +
-            '<div id="srv-bootstrap-progress">' + renderBootstrapProgressHtml(server.id) + '</div>' +
+          bareCallout +
+          '<div class="srv-method-tabs" id="srv-bootstrap-tabs">' +
+            BOOTSTRAP_METHODS.map(function (m) {
+              var active = m.id === method ? ' is-active' : '';
+              return (
+                '<button type="button" class="srv-method-tab' + active + '" data-method="' + m.id + '">' +
+                  '<span class="material-symbols-outlined" style="font-size:15px;">' + m.icon + '</span>' +
+                  '<span>' + esc(m.label) + '</span>' +
+                '</button>'
+              );
+            }).join('') +
           '</div>' +
+          '<div class="srv-code-shell">' +
+            '<div class="srv-code-toolbar">' +
+              '<span class="srv-code-filename" id="srv-bootstrap-filename">' + esc(methodObj.filename) + ' · 实时联动网关与令牌参数</span>' +
+              '<div class="wb-row" style="gap:8px;">' +
+                '<button type="button" class="wb-btn wb-btn-sm" id="srv-copy-script">' +
+                  '<span class="material-symbols-outlined" style="font-size:14px;">content_copy</span><span>复制脚本</span>' +
+                '</button>' +
+                '<button type="button" class="wb-btn wb-btn-sm" id="srv-download-script">' +
+                  '<span class="material-symbols-outlined" style="font-size:14px;">download</span><span>下载 bootstrap.sh</span>' +
+                '</button>' +
+              '</div>' +
+            '</div>' +
+            '<pre class="srv-code-pre" id="srv-bootstrap-code">' + esc(script) + '</pre>' +
+          '</div>' +
+          '<div class="srv-bootstrap-actions">' +
+            '<div class="wb-row" style="gap:10px;flex-wrap:wrap;">' +
+              '<button type="button" class="wb-btn wb-btn-primary wb-btn-sm" id="srv-run-bootstrap"' + (run.running ? ' disabled' : '') + '>' +
+                '<span class="material-symbols-outlined' + (run.running ? ' srv-spin' : '') + '" style="font-size:15px;">' + (run.running ? 'progress_activity' : 'rocket_launch') + '</span>' +
+                '<span>' + (run.running ? '正在初始化并握手验证...' : (server.agentState === 'ready' ? '更新 Agent / 重新验证握手' : '执行初始化 / 验证 Agent 握手')) + '</span>' +
+              '</button>' +
+              '<button type="button" class="wb-btn wb-btn-ghost wb-btn-sm" id="srv-open-console">' +
+                '<span class="material-symbols-outlined" style="font-size:15px;">terminal</span><span>打开底部日志抽屉</span>' +
+              '</button>' +
+            '</div>' +
+            '<span class="srv-hint wb-mono" id="srv-bootstrap-mode-hint">' +
+              (getSettings().connectionMode === 'live'
+                ? 'Live 模式：请先在远端运行脚本，再点击按钮验证握手'
+                : 'Mock 模式：点击后模拟完整远端初始化并置为 Agent Ready') +
+            '</span>' +
+          '</div>' +
+          '<div id="srv-bootstrap-progress">' + renderBootstrapProgressHtml(server.id) + '</div>' +
         '</div>';
 
-      // Bind method tabs
-      els.cardBootstrap.querySelectorAll('.srv-method-tab').forEach(function (tab) {
+      els.tabPanel.querySelectorAll('.srv-method-tab').forEach(function (tab) {
         tab.addEventListener('click', function () {
           var nextMethod = tab.getAttribute('data-method');
           uiState.bootstrapMethodByServer[server.id] = nextMethod;
           updateDraftField(server.id, 'bootstrapMethod', nextMethod);
-          renderBootstrapCard();
+          renderBootstrapTab(getServerById(server.id) || server);
         });
       });
 
-      var copyBtn = els.cardBootstrap.querySelector('#srv-copy-script');
+      var copyBtn = els.tabPanel.querySelector('#srv-copy-script');
       if (copyBtn) {
         copyBtn.addEventListener('click', function () {
-          var curCode = els.cardBootstrap.querySelector('#srv-bootstrap-code');
+          var curCode = els.tabPanel.querySelector('#srv-bootstrap-code');
           safeCopy(ui, curCode ? curCode.textContent : script, 'Bootstrap 初始化脚本已复制');
         });
       }
 
-      var dlBtn = els.cardBootstrap.querySelector('#srv-download-script');
+      var dlBtn = els.tabPanel.querySelector('#srv-download-script');
       if (dlBtn) {
         dlBtn.addEventListener('click', function () {
-          var curCode = els.cardBootstrap.querySelector('#srv-bootstrap-code');
+          var curCode = els.tabPanel.querySelector('#srv-bootstrap-code');
           var safeName = String(eff.name || 'node').replace(/[^a-zA-Z0-9_-]+/g, '-');
           var ok = downloadTextFile('mcp-relay-bootstrap-' + safeName + '.sh', curCode ? curCode.textContent : script);
           safeToast(ui, ok ? '已开始下载 bootstrap.sh' : '下载失败，请使用复制脚本', ok ? 'success' : 'error');
         });
       }
 
-      var runBtn = els.cardBootstrap.querySelector('#srv-run-bootstrap');
+      var runBtn = els.tabPanel.querySelector('#srv-run-bootstrap');
       if (runBtn) {
         runBtn.addEventListener('click', function () {
           runBootstrap(server.id);
         });
       }
 
-      var consoleBtn = els.cardBootstrap.querySelector('#srv-open-console');
+      var consoleBtn = els.tabPanel.querySelector('#srv-open-console');
       if (consoleBtn) {
         consoleBtn.addEventListener('click', function () {
           if (ui && typeof ui.openConsole === 'function') ui.openConsole('logs');
@@ -3276,21 +3413,11 @@
       }
     }
 
-    // ---------------- Card 4: 5-Step Connection Diagnostics ----------------
+    // ---------------- Tab 4: 连接诊断 ----------------
 
-    function renderDiagnosticsCard() {
-      var server = getServerById(uiState.selectedServerId);
-      if (!server) return;
+    function renderDiagnosticsTab(server) {
       var run = uiState.diagRunByServer[server.id];
-      var checks = [];
-      if (run && Array.isArray(run.checks) && run.checks.length > 0) {
-        checks = run.checks;
-      } else if (Array.isArray(server.lastDiagnostics) && server.lastDiagnostics.length > 0) {
-        checks = server.lastDiagnostics.map(normalizeDiagCheck);
-      } else {
-        checks = DEFAULT_DIAG_TEMPLATE.map(function (c) { return Object.assign({}, c); });
-      }
-
+      var checks = getDiagnosticsChecks(server);
       var running = Boolean(run && run.running);
       var failCount = checks.filter(function (c) { return c.status === 'fail'; }).length;
       var warnCount = checks.filter(function (c) { return c.status === 'warn'; }).length;
@@ -3347,7 +3474,7 @@
           '<div class="srv-diag-row' + rowCls + '">' +
             '<div class="srv-diag-main">' +
               '<div class="srv-diag-left">' +
-                '<span class="material-symbols-outlined' + spin + '" style="font-size:17px;color:' + iconColor + ';">' + icon + '</span>' +
+                '<span class="material-symbols-outlined' + spin + '" style="font-size:18px;color:' + iconColor + ';">' + icon + '</span>' +
                 '<span class="srv-diag-title">' + (idx + 1) + '. ' + esc(c.label) + '</span>' +
               '</div>' +
               '<div class="srv-diag-right">' +
@@ -3363,27 +3490,23 @@
 
       var checkedText = formatRelTime(ui, (run && run.updatedAt) || server.lastCheckedAt);
 
-      els.diagSlot.innerHTML =
-        '<div class="srv-card" id="srv-card-diagnostics">' +
-          '<div class="srv-card-head">' +
-            '<h2 class="srv-card-title">' +
-              '<span class="material-symbols-outlined" style="color:' + (failCount > 0 ? 'var(--rose)' : 'var(--emerald)') + ';">verified</span>' +
-              '<span>连接诊断结果 (5 步校验)</span>' +
-            '</h2>' +
-            '<div class="wb-row" style="gap:8px;align-items:center;">' +
+      els.tabPanel.innerHTML =
+        '<div class="srv-panel-card" id="srv-card-diagnostics">' +
+          '<div class="srv-panel-head">' +
+            '<h2 class="srv-panel-title">连接诊断结果 (5 步校验)</h2>' +
+            '<div class="srv-panel-head-right">' +
               summaryBadge +
-              '<span class="srv-hint wb-mono">' + esc(checkedText) + '</span>' +
-              '<button type="button" class="wb-btn wb-btn-sm wb-btn-ghost" id="srv-diag-rerun" title="立即重新测试连接"' + (running ? ' disabled' : '') + '>' +
+              '<span>' + esc(checkedText) + '</span>' +
+              '<button type="button" class="wb-btn wb-btn-sm" id="srv-diag-rerun"' + (running ? ' disabled' : '') + '>' +
                 '<span class="material-symbols-outlined' + (running ? ' srv-spin' : '') + '" style="font-size:15px;">refresh</span>' +
+                '<span>重新检测</span>' +
               '</button>' +
             '</div>' +
           '</div>' +
-          '<div class="srv-card-body" style="gap:8px;">' +
-            rowsHtml +
-          '</div>' +
+          '<div class="srv-diag-list">' + rowsHtml + '</div>' +
         '</div>';
 
-      var rerunBtn = els.diagSlot.querySelector('#srv-diag-rerun');
+      var rerunBtn = els.tabPanel.querySelector('#srv-diag-rerun');
       if (rerunBtn) {
         rerunBtn.addEventListener('click', function () {
           runDiagnostics(server.id);
@@ -3391,26 +3514,24 @@
       }
     }
 
-    // ---------------- Card 5: Deployed MCPs on This Node ----------------
+    // ---------------- Tab 5: 已部署 MCP ----------------
 
-    function renderDeployedMcpsCard() {
-      var server = getServerById(uiState.selectedServerId);
-      if (!server) return;
+    function renderDeployedMcpsTab(server) {
       var attached = getMcps().filter(function (m) { return m.serverId === server.id; });
       var runningCount = attached.filter(function (m) { return m.status === 'running'; }).length;
 
       var bodyHtml = '';
       if (attached.length === 0) {
         bodyHtml =
-          '<div class="wb-empty" style="padding:24px 16px;">' +
-            '<span class="material-symbols-outlined" style="font-size:28px;color:var(--text-muted);">deployed_code</span>' +
-            '<div style="font-size:13px;font-weight:500;color:var(--text-secondary);margin-top:6px;">该节点暂未部署 MCP 实例</div>' +
-            '<div style="font-size:12px;color:var(--text-muted);margin:4px 0 12px;">' +
+          '<div class="wb-empty" style="padding:36px 16px;">' +
+            '<span class="material-symbols-outlined" style="font-size:30px;color:var(--text-muted);">deployed_code</span>' +
+            '<div style="font-size:13.5px;font-weight:500;color:var(--text-secondary);margin-top:8px;">该节点暂未部署 MCP 实例</div>' +
+            '<div style="font-size:12.5px;color:var(--text-muted);margin:6px 0 18px;">' +
               (server.agentState === 'bare'
-                ? '请先在上方初始化远端 Agent，就绪后即可从 MCP 部署工作台上传本地 MCP 到此节点。'
+                ? '请先初始化远端 Agent，就绪后即可从 MCP 部署工作台上传本地 MCP 到此节点。'
                 : '可直接将本地 stdio / HTTP / SSE MCP 一键上传并托管到此节点。') +
             '</div>' +
-            '<div class="wb-row" style="gap:8px;justify-content:center;flex-wrap:wrap;">' +
+            '<div class="wb-row" style="gap:10px;justify-content:center;flex-wrap:wrap;">' +
               (server.agentState === 'bare'
                 ? '<button type="button" class="wb-btn wb-btn-sm" id="srv-empty-goto-bs">前往初始化 Agent</button>'
                 : '') +
@@ -3419,7 +3540,7 @@
           '</div>';
       } else {
         bodyHtml =
-          '<div style="display:flex;flex-direction:column;gap:8px;">' +
+          '<div class="srv-mcp-list">' +
             attached.map(function (mcp) {
               var dotColor = 'var(--text-muted)';
               var pulseCls = '';
@@ -3441,7 +3562,7 @@
                     '<div class="srv-mcp-top">' +
                       '<span class="wb-dot' + pulseCls + '" style="background:' + dotColor + ';width:8px;height:8px;border-radius:9999px;display:inline-block;flex-shrink:0;"></span>' +
                       '<span class="srv-mcp-name">' + esc(mcp.name) + '</span>' +
-                      (mcp.version ? '<span class="wb-mono" style="font-size:10.5px;color:var(--text-muted);">v' + esc(mcp.version) + '</span>' : '') +
+                      (mcp.version ? '<span class="wb-mono" style="font-size:11px;color:var(--text-muted);">v' + esc(mcp.version) + '</span>' : '') +
                       '<span class="wb-badge wb-badge-violet wb-mono">' + esc(protoLabel) + '</span>' +
                       '<span class="wb-badge wb-badge-neutral wb-mono">' + toolsCount + ' Tools</span>' +
                     '</div>' +
@@ -3449,7 +3570,7 @@
                   '</div>' +
                   '<div class="srv-mcp-actions">' +
                     '<button type="button" class="wb-btn wb-btn-sm wb-btn-ghost srv-mcp-copy-ep" data-ep="' + esc(epUrl) + '" title="复制接入 URL">' +
-                      '<span class="material-symbols-outlined" style="font-size:14px;">content_copy</span>' +
+                      '<span class="material-symbols-outlined" style="font-size:15px;">content_copy</span>' +
                     '</button>' +
                     '<button type="button" class="wb-btn wb-btn-sm srv-mcp-manage" data-mcp-id="' + esc(mcp.id) + '">' +
                       '<span>前往管理 →</span>' +
@@ -3459,25 +3580,22 @@
               );
             }).join('') +
           '</div>' +
-          '<button type="button" class="wb-btn wb-btn-sm srv-add-quick-btn" id="srv-foot-deploy-mcp" style="margin-top:4px;">' +
+          '<button type="button" class="wb-btn wb-btn-sm srv-add-quick-btn" id="srv-foot-deploy-mcp">' +
             '<span class="material-symbols-outlined" style="font-size:15px;">upload</span>' +
             '<span>+ 部署新 MCP 到此节点</span>' +
           '</button>';
       }
 
-      els.mcpsSlot.innerHTML =
-        '<div class="srv-card" id="srv-card-mcps">' +
-          '<div class="srv-card-head">' +
-            '<h2 class="srv-card-title">' +
-              '<span class="material-symbols-outlined">dns</span>' +
-              '<span>该节点已部署 MCP</span>' +
-            '</h2>' +
-            '<div class="wb-row" style="gap:8px;align-items:center;">' +
+      els.tabPanel.innerHTML =
+        '<div class="srv-panel-card" id="srv-card-mcps">' +
+          '<div class="srv-panel-head">' +
+            '<h2 class="srv-panel-title">已部署 MCP 实例</h2>' +
+            '<div class="srv-panel-head-right">' +
               '<span class="wb-badge ' + (runningCount > 0 ? 'wb-badge-emerald' : 'wb-badge-neutral') + ' wb-mono">' + runningCount + ' / ' + attached.length + ' Running</span>' +
-              '<button type="button" class="wb-btn wb-btn-sm" id="srv-head-deploy-mcp">+ 部署新 MCP 到此节点</button>' +
+              '<button type="button" class="wb-btn wb-btn-sm" id="srv-head-deploy-mcp">+ 部署新 MCP</button>' +
             '</div>' +
           '</div>' +
-          '<div class="srv-card-body">' + bodyHtml + '</div>' +
+          bodyHtml +
         '</div>';
 
       function goDeployHere() {
@@ -3486,16 +3604,16 @@
         }
       }
 
-      var headDeploy = els.mcpsSlot.querySelector('#srv-head-deploy-mcp');
-      var emptyDeploy = els.mcpsSlot.querySelector('#srv-empty-deploy-mcp');
-      var footDeploy = els.mcpsSlot.querySelector('#srv-foot-deploy-mcp');
-      var emptyBs = els.mcpsSlot.querySelector('#srv-empty-goto-bs');
+      var headDeploy = els.tabPanel.querySelector('#srv-head-deploy-mcp');
+      var emptyDeploy = els.tabPanel.querySelector('#srv-empty-deploy-mcp');
+      var footDeploy = els.tabPanel.querySelector('#srv-foot-deploy-mcp');
+      var emptyBs = els.tabPanel.querySelector('#srv-empty-goto-bs');
       if (headDeploy) headDeploy.addEventListener('click', goDeployHere);
       if (emptyDeploy) emptyDeploy.addEventListener('click', goDeployHere);
       if (footDeploy) footDeploy.addEventListener('click', goDeployHere);
-      if (emptyBs) emptyBs.addEventListener('click', scrollToBootstrap);
+      if (emptyBs) emptyBs.addEventListener('click', openBootstrapTab);
 
-      els.mcpsSlot.querySelectorAll('.srv-mcp-manage').forEach(function (btn) {
+      els.tabPanel.querySelectorAll('.srv-mcp-manage').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var mcpId = btn.getAttribute('data-mcp-id');
           if (typeof ctx.navigate === 'function') {
@@ -3504,12 +3622,38 @@
         });
       });
 
-      els.mcpsSlot.querySelectorAll('.srv-mcp-copy-ep').forEach(function (btn) {
+      els.tabPanel.querySelectorAll('.srv-mcp-copy-ep').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var ep = btn.getAttribute('data-ep');
           safeCopy(ui, ep, 'MCP Endpoint URL 已复制');
         });
       });
+    }
+
+    function renderActiveTabPanel(force) {
+      var server = getServerById(uiState.selectedServerId);
+      if (!server) return;
+      var key = server.id + ':' + uiState.activeTab;
+
+      // Focus-safe: do not tear down editable form tabs unless forced or server/tab changed
+      if (!force && uiState.renderedPanelKey === key && (uiState.activeTab === 'ssh' || uiState.activeTab === 'gateway')) {
+        syncSaveHint();
+        return;
+      }
+
+      if (uiState.activeTab === 'ssh') {
+        renderSshTab(server);
+      } else if (uiState.activeTab === 'gateway') {
+        renderGatewayTab(server);
+      } else if (uiState.activeTab === 'bootstrap') {
+        renderBootstrapTab(server);
+      } else if (uiState.activeTab === 'diagnostics') {
+        renderDiagnosticsTab(server);
+      } else if (uiState.activeTab === 'mcps') {
+        renderDeployedMcpsTab(server);
+      }
+
+      uiState.renderedPanelKey = key;
     }
 
     function renderRightWorkspace() {
@@ -3524,18 +3668,18 @@
         els.detailWorkspace.style.display = 'none';
         els.detailEmpty.style.display = 'block';
         els.detailEmpty.innerHTML =
-          '<div class="srv-card">' +
-            '<div class="wb-empty" style="padding:56px 24px;">' +
-              '<span class="material-symbols-outlined" style="font-size:42px;color:var(--accent);">dns</span>' +
-              '<h2 style="margin:10px 0 6px;font-family:var(--font-display);font-size:17px;">尚未配置任何远端服务器节点</h2>' +
-              '<p style="margin:0 0 18px;font-size:13px;color:var(--text-secondary);max-width:460px;">你可以新增一台全新 Linux VPS、连接已部署 Agent 的远端节点，或一键添加本机联调节点 (127.0.0.1:8443)。</p>' +
+          '<div class="srv-panel-card">' +
+            '<div class="wb-empty" style="padding:52px 24px;">' +
+              '<span class="material-symbols-outlined" style="font-size:40px;color:var(--accent);">dns</span>' +
+              '<h2 style="margin:12px 0 8px;font-family:var(--font-display);font-size:18px;font-weight:600;">尚未配置任何远端服务器节点</h2>' +
+              '<p style="margin:0 0 20px;font-size:13px;color:var(--text-secondary);max-width:440px;">你可以新增一台全新 Linux VPS、连接已部署 Agent 的远端节点，或一键添加本机联调节点 (127.0.0.1:8443)。</p>' +
               '<button type="button" class="wb-btn wb-btn-primary" id="srv-zero-add-btn">' +
-                '<span class="material-symbols-outlined" style="font-size:17px;">dns</span><span>+ 新增独立服务器</span>' +
+                '<span>+ 新增服务器</span>' +
               '</button>' +
             '</div>' +
           '</div>';
         var zBtn = els.detailEmpty.querySelector('#srv-zero-add-btn');
-        if (zBtn) zBtn.addEventListener('click', handleOpenCreateModal);
+        if (zBtn) zBtn.addEventListener('click', function () { handleOpenCreateModal(); });
         return;
       }
 
@@ -3543,15 +3687,9 @@
       els.detailWorkspace.style.display = 'flex';
 
       renderNodeHeader();
+      renderSubTabs();
+      renderActiveTabPanel(false);
       renderDirtyBar();
-      if (uiState.renderedFormServerId !== server.id) {
-        renderTopForms();
-      } else {
-        syncCardFooterState();
-      }
-      renderBootstrapCard();
-      renderDiagnosticsCard();
-      renderDeployedMcpsCard();
     }
 
     // ---------------- Actions ----------------
@@ -3606,7 +3744,7 @@
 
         var remaining = getServers();
         uiState.selectedServerId = remaining.length > 0 ? remaining[0].id : null;
-        uiState.renderedFormServerId = null;
+        uiState.renderedPanelKey = null;
         renderEnvPills();
         renderLeftList();
         renderRightWorkspace();
@@ -3614,16 +3752,8 @@
       });
     }
 
-    function scrollToBootstrap() {
-      var el = els.cardBootstrap.querySelector('#srv-bootstrap-inner') || els.cardBootstrap;
-      if (!el) return;
-      try {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      } catch (_) {}
-      el.classList.add('is-highlighted');
-      setTimeout(function () {
-        if (!destroyed && el) el.classList.remove('is-highlighted');
-      }, 1800);
+    function openBootstrapTab() {
+      setActiveTab('bootstrap', { highlight: true });
     }
 
     function logConsole(level, serverName, source, message, category) {
@@ -3640,8 +3770,13 @@
 
     function runDiagnostics(serverId, opts) {
       var quiet = opts && opts.quiet;
+      var switchTab = opts && opts.switchTab !== undefined ? opts.switchTab : !quiet;
       var server = getServerById(serverId);
       if (!server) return Promise.resolve({ ok: false });
+
+      if (switchTab && uiState.selectedServerId === serverId && uiState.activeTab !== 'diagnostics') {
+        setActiveTab('diagnostics');
+      }
 
       var draftServer = getEffectiveServer(server);
       var validation = validateServerForDiagnostics(draftServer);
@@ -3659,11 +3794,14 @@
           safeToast(ui, '配置校验未通过：' + validation.errors[0].message, 'warning', 4200);
         }
         if (uiState.selectedServerId === serverId) {
-          renderDiagnosticsCard();
-          var diagCard = els.diagSlot.querySelector('#srv-card-diagnostics');
-          if (diagCard) {
-            diagCard.classList.add('is-highlighted');
-            setTimeout(function () { if (!destroyed) diagCard.classList.remove('is-highlighted'); }, 1400);
+          renderSubTabs();
+          if (uiState.activeTab === 'diagnostics') {
+            renderActiveTabPanel(true);
+            var diagCard = els.tabPanel.querySelector('#srv-card-diagnostics');
+            if (diagCard) {
+              diagCard.classList.add('is-highlighted');
+              setTimeout(function () { if (!destroyed) diagCard.classList.remove('is-highlighted'); }, 1400);
+            }
           }
         }
         return Promise.resolve({ ok: false, checks: validation.checks });
@@ -3689,7 +3827,10 @@
 
       if (uiState.selectedServerId === serverId) {
         renderNodeHeader();
-        renderDiagnosticsCard();
+        renderSubTabs();
+        if (uiState.activeTab === 'diagnostics') {
+          renderActiveTabPanel(true);
+        }
       }
       renderLeftList();
 
@@ -3717,8 +3858,8 @@
           }
         }
         uiState.diagRunByServer[serverId].checks = workingChecks.slice();
-        if (uiState.selectedServerId === serverId) {
-          renderDiagnosticsCard();
+        if (uiState.selectedServerId === serverId && uiState.activeTab === 'diagnostics') {
+          renderActiveTabPanel(true);
         }
       }
 
@@ -3739,7 +3880,6 @@
           ? res.checks.map(normalizeDiagCheck)
           : workingChecks.map(normalizeDiagCheck);
 
-        // If an early failure returned only 1–2 checks, show remaining canonical checks as skipped
         var finalChecks = rawChecks.slice();
         if (finalChecks.length < 4 && !(res && res.ok)) {
           var seen = {};
@@ -3798,11 +3938,15 @@
         renderLeftList();
         if (uiState.selectedServerId === serverId) {
           renderNodeHeader();
-          renderDiagnosticsCard();
-          var rtContainer = els.cardBootstrap.querySelector('#srv-runtime-pills');
-          var latestSrv = getServerById(serverId);
-          if (rtContainer && latestSrv) {
-            rtContainer.innerHTML = renderBootstrapRuntimePills(latestSrv);
+          renderSubTabs();
+          if (uiState.activeTab === 'diagnostics') {
+            renderActiveTabPanel(true);
+          } else if (uiState.activeTab === 'bootstrap') {
+            var rtContainer = els.tabPanel.querySelector('#srv-runtime-pills');
+            var latestSrv = getServerById(serverId);
+            if (rtContainer && latestSrv) {
+              rtContainer.innerHTML = renderBootstrapRuntimePills(latestSrv);
+            }
           }
         }
         return res;
@@ -3850,7 +3994,10 @@
         renderLeftList();
         if (uiState.selectedServerId === serverId) {
           renderNodeHeader();
-          renderDiagnosticsCard();
+          renderSubTabs();
+          if (uiState.activeTab === 'diagnostics') {
+            renderActiveTabPanel(true);
+          }
         }
         return { ok: false, error: errMsg };
       });
@@ -3882,7 +4029,7 @@
       servers.forEach(function (srv) {
         chain = chain.then(function () {
           if (destroyed) return;
-          return runDiagnostics(srv.id, { quiet: true }).then(function (res) {
+          return runDiagnostics(srv.id, { quiet: true, switchTab: false }).then(function (res) {
             if (destroyed) return;
             if (res && res.ok) readyTotal++;
             else failTotal++;
@@ -3898,6 +4045,7 @@
         renderBatchBar();
         renderLeftList();
         renderNodeHeader();
+        renderSubTabs();
         var summary = '批量健康检测完成：' + readyTotal + ' 台就绪' + (failTotal > 0 ? '，' + failTotal + ' 台需处理' : '');
         logConsole(failTotal > 0 ? 'WARN' : 'INFO', 'cluster', 'health-check', summary, 'diagnostics');
         safeToast(ui, summary, failTotal > 0 ? 'warning' : 'success', 4000);
@@ -3913,11 +4061,10 @@
       var validation = validateServerForDiagnostics(eff);
       if (!validation.valid) {
         safeToast(ui, '初始化前请先完善配置：' + validation.errors[0].message, 'warning', 4200);
-        runDiagnostics(serverId, { quiet: true });
+        runDiagnostics(serverId, { quiet: true, switchTab: true });
         return;
       }
 
-      // Auto-save dirty draft so store & bootstrap stay aligned
       if (entry.dirty) {
         if (!saveDraft(serverId, { silent: true })) return;
         server = getServerById(serverId);
@@ -3938,8 +4085,8 @@
         ui.openConsole('logs');
       }
 
-      if (uiState.selectedServerId === serverId) {
-        renderBootstrapCard();
+      if (uiState.selectedServerId === serverId && uiState.activeTab === 'bootstrap') {
+        renderActiveTabPanel(true);
       }
 
       function onStep(arg1, arg2, arg3) {
@@ -3964,8 +4111,8 @@
         }
 
         uiState.bootstrapRunByServer[serverId].steps = steps.slice();
-        if (uiState.selectedServerId === serverId) {
-          var prog = els.cardBootstrap.querySelector('#srv-bootstrap-progress');
+        if (uiState.selectedServerId === serverId && uiState.activeTab === 'bootstrap') {
+          var prog = els.tabPanel.querySelector('#srv-bootstrap-progress');
           if (prog) prog.innerHTML = renderBootstrapProgressHtml(serverId);
         }
       }
@@ -4031,9 +4178,10 @@
         renderLeftList();
         if (uiState.selectedServerId === serverId) {
           renderNodeHeader();
-          renderBootstrapCard();
-          renderDiagnosticsCard();
-          renderDeployedMcpsCard();
+          renderSubTabs();
+          if (uiState.activeTab === 'bootstrap' || uiState.activeTab === 'diagnostics' || uiState.activeTab === 'mcps') {
+            renderActiveTabPanel(true);
+          }
         }
       }).catch(function (err) {
         if (destroyed) return;
@@ -4045,8 +4193,8 @@
           error: msg
         };
         safeToast(ui, '节点初始化未完成：' + msg, 'warning', 4600);
-        if (uiState.selectedServerId === serverId) {
-          renderBootstrapCard();
+        if (uiState.selectedServerId === serverId && uiState.activeTab === 'bootstrap') {
+          renderActiveTabPanel(true);
         }
       });
     }
@@ -4055,14 +4203,23 @@
       openCreateServerModal(ctx, function (created, opts) {
         if (destroyed || !created) return;
         uiState.selectedServerId = created.id;
-        uiState.renderedFormServerId = null;
+        uiState.renderedPanelKey = null;
+        if (opts && opts.autoTest) {
+          uiState.activeTab = 'diagnostics';
+        } else if (opts && opts.scrollToBootstrap) {
+          uiState.activeTab = 'bootstrap';
+        } else {
+          uiState.activeTab = 'ssh';
+        }
         renderEnvPills();
         renderLeftList();
         renderRightWorkspace();
         if (opts && opts.autoTest) {
           runDiagnostics(created.id);
         } else if (opts && opts.scrollToBootstrap) {
-          setTimeout(scrollToBootstrap, 80);
+          setTimeout(function () {
+            if (!destroyed) openBootstrapTab();
+          }, 60);
         }
       }, typeof presetId === 'string' ? presetId : undefined);
     }
@@ -4073,12 +4230,11 @@
       if (destroyed) return;
       var servers = (state && state.servers) || [];
 
-      // If active server changed externally from topbar switcher, follow it safely while keeping drafts per-server
       if (state && state.activeServerId && state.activeServerId !== lastStoreActiveServerId) {
         lastStoreActiveServerId = state.activeServerId;
         if (servers.some(function (s) { return s.id === state.activeServerId; })) {
           uiState.selectedServerId = state.activeServerId;
-          uiState.renderedFormServerId = null;
+          uiState.renderedPanelKey = null;
           renderEnvPills();
           renderLeftList();
           renderRightWorkspace();
@@ -4086,66 +4242,65 @@
         }
       }
 
-      // Handle deletion of currently selected server from outside
       if (uiState.selectedServerId && !servers.some(function (s) { return s.id === uiState.selectedServerId; })) {
         uiState.selectedServerId = servers.length > 0 ? servers[0].id : null;
-        uiState.renderedFormServerId = null;
+        uiState.renderedPanelKey = null;
         renderEnvPills();
         renderLeftList();
         renderRightWorkspace();
         return;
       }
 
-      // If no server was selected and servers appeared (e.g. importConfig / resetDemoData)
       if (!uiState.selectedServerId && servers.length > 0) {
         uiState.selectedServerId = servers[0].id;
-        uiState.renderedFormServerId = null;
+        uiState.renderedPanelKey = null;
         renderEnvPills();
         renderLeftList();
         renderRightWorkspace();
         return;
       }
 
-      // Incremental updates ONLY — NEVER tear down Card 1 / Card 2 inputs while user may be typing!
+      // Incremental focus-safe updates ONLY — NEVER tear down active SSH / Gateway inputs while typing!
       renderLeftList();
 
       var selected = getServerById(uiState.selectedServerId);
       if (!selected) return;
 
-      // Keep clean drafts synced with external changes without touching dirty drafts or focused inputs
       var draftEntry = uiState.drafts[selected.id];
       if (draftEntry && !draftEntry.dirty) {
         draftEntry.data = extractEditableData(selected);
-        var activeEl = document.activeElement;
-        els.cardsTop.querySelectorAll('[data-field]').forEach(function (el) {
-          if (el === activeEl) return;
-          var f = el.getAttribute('data-field');
-          var nextVal = draftEntry.data[f] == null ? '' : String(draftEntry.data[f]);
-          if (el.value !== nextVal) {
-            el.value = nextVal;
-          }
-        });
+        if (uiState.activeTab === 'ssh' || uiState.activeTab === 'gateway') {
+          var activeEl = document.activeElement;
+          els.tabPanel.querySelectorAll('[data-field]').forEach(function (el) {
+            if (el === activeEl) return;
+            var f = el.getAttribute('data-field');
+            var nextVal = draftEntry.data[f] == null ? '' : String(draftEntry.data[f]);
+            if (el.value !== nextVal) {
+              el.value = nextVal;
+            }
+          });
+        }
       }
 
       renderNodeHeader();
-      renderDeployedMcpsCard();
+      renderSubTabs();
 
-      // Update runtime pills & mode hint in Card 3 without wiping code selection
-      var rtEl = els.cardBootstrap.querySelector('#srv-runtime-pills');
-      if (rtEl) {
-        rtEl.innerHTML = renderBootstrapRuntimePills(selected);
-      }
-      var modeHintEl = els.cardBootstrap.querySelector('#srv-bootstrap-mode-hint');
-      if (modeHintEl) {
-        modeHintEl.textContent = getSettings().connectionMode === 'live'
-          ? 'Live 模式：请先在远端运行脚本，再点击按钮执行真实握手验证'
-          : 'Mock 模式：点击后模拟完整远端初始化流并将节点置为 Agent Ready';
-      }
-
-      // Only refresh diagnostics card if not currently streaming a local run
-      var activeDiag = uiState.diagRunByServer[selected.id];
-      if (!activeDiag || !activeDiag.running) {
-        renderDiagnosticsCard();
+      if (uiState.activeTab === 'mcps') {
+        renderActiveTabPanel(true);
+      } else if (uiState.activeTab === 'bootstrap') {
+        var rtEl = els.tabPanel.querySelector('#srv-runtime-pills');
+        if (rtEl) rtEl.innerHTML = renderBootstrapRuntimePills(selected);
+        var modeHintEl = els.tabPanel.querySelector('#srv-bootstrap-mode-hint');
+        if (modeHintEl) {
+          modeHintEl.textContent = getSettings().connectionMode === 'live'
+            ? 'Live 模式：请先在远端运行脚本，再点击按钮验证握手'
+            : 'Mock 模式：点击后模拟完整远端初始化并置为 Agent Ready';
+        }
+      } else if (uiState.activeTab === 'diagnostics') {
+        var activeDiag = uiState.diagRunByServer[selected.id];
+        if (!activeDiag || !activeDiag.running) {
+          renderActiveTabPanel(true);
+        }
       }
     }
 
@@ -4156,21 +4311,20 @@
     renderLeftList();
     renderRightWorkspace();
 
-    var rp = ctx.routeParams || {};
-    if (rp.serverId) {
-      var selectedCard = els.listBody.querySelector('.srv-item[data-server-id="' + rp.serverId + '"]');
+    if (rpInit.serverId) {
+      var selectedCard = els.listBody.querySelector('.srv-item[data-server-id="' + rpInit.serverId + '"]');
       if (selectedCard && typeof selectedCard.scrollIntoView === 'function') {
         try { selectedCard.scrollIntoView({ block: 'nearest' }); } catch (_) {}
       }
     }
-    if (rp.openBootstrap) {
+    if (rpInit.openBootstrap) {
       setTimeout(function () {
-        if (!destroyed) scrollToBootstrap();
-      }, 90);
+        if (!destroyed) openBootstrapTab();
+      }, 60);
     }
-    if (rp.createNew) {
+    if (rpInit.createNew) {
       setTimeout(function () {
-        if (!destroyed) handleOpenCreateModal(rp.preset);
+        if (!destroyed) handleOpenCreateModal(rpInit.preset);
       }, 60);
     }
 
@@ -4220,9 +4374,9 @@
         return [
           {
             id: 'servers-batch-health',
-            label: '批量健康检测',
+            label: '全部检测',
             icon: 'vital_signs',
-            variant: 'default',
+            variant: 'ghost',
             onClick: function () {
               if (activeController) {
                 activeController.runBatchHealthCheck();
@@ -4234,7 +4388,6 @@
           {
             id: 'servers-add-new',
             label: '+ 新增服务器',
-            icon: 'dns',
             variant: 'primary',
             onClick: function () {
               if (activeController) {

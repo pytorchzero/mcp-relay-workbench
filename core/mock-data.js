@@ -887,7 +887,7 @@
   function createDefaultConsole() {
     return {
       activeTab: 'logs',
-      collapsed: false,
+      collapsed: true,
       logs: [
         {
           id: 'log-1',

@@ -300,6 +300,7 @@
   }
 
   var pageState = {
+    workspaceTab: 'runtime', // 'runtime' | 'deploy'
     draft: null,
     pipeline: {
       status: 'idle', // 'idle' | 'running' | 'success' | 'error'
@@ -327,7 +328,7 @@
   };
 
   /* =========================================================================
-   * 3. Scoped Styles (Strictly CSS Variables from ARCHITECTURE_CONTRACT.md)
+   * 3. Scoped Styles (Stitch v2 Minimalist Dark Workbench Aesthetic)
    * ========================================================================= */
 
   function injectStyles() {
@@ -335,216 +336,246 @@
     var style = document.createElement('style');
     style.id = 'page-mcp-hub-styles';
     style.textContent = [
-      '.mh-root { display: flex; flex-direction: column; gap: var(--gap, 16px); }',
+      '.mh-root { display: flex; flex-direction: column; gap: 28px; }',
       '.mh-root .material-symbols-outlined { font-size: 18px; line-height: 1; vertical-align: middle; user-select: none; }',
       '.mh-mono { font-family: var(--font-mono, "JetBrains Mono", monospace); font-variant-numeric: tabular-nums; }',
+      '.mh-pane { display: flex; flex-direction: column; gap: 28px; }',
+      '.mh-pane.is-hidden { display: none; }',
 
-      /* KPI Telemetry Strip */
-      '.mh-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }',
-      '@media (max-width: 1120px) { .mh-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }',
-      '@media (max-width: 600px) { .mh-kpi-grid { grid-template-columns: minmax(0, 1fr); } }',
-      '.mh-kpi-card { background: var(--bg-card); border: 1px solid var(--border-default); border-radius: var(--radius-lg, 8px); padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; transition: border-color 150ms ease; }',
-      '.mh-kpi-card:hover { border-color: var(--border-accent); }',
-      '.mh-kpi-label { font-size: 12px; color: var(--text-secondary); font-weight: 500; }',
-      '.mh-kpi-value { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 24px; font-weight: 700; line-height: 1.2; color: var(--text-primary); margin-top: 4px; letter-spacing: -0.02em; }',
-      '.mh-kpi-sub { font-size: 11px; color: var(--text-muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
-      '.mh-kpi-icon { width: 38px; height: 38px; border-radius: var(--radius-lg, 8px); display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid var(--border-default); background: var(--bg-elevated); color: var(--text-secondary); }',
-      '.mh-kpi-icon.is-emerald { background: var(--emerald-soft); border-color: color-mix(in srgb, var(--emerald) 35%, transparent); color: var(--emerald); }',
-      '.mh-kpi-icon.is-cyan { background: var(--accent-soft); border-color: var(--border-accent); color: var(--accent); }',
-      '.mh-kpi-icon.is-violet { background: var(--violet-soft); border-color: color-mix(in srgb, var(--violet) 35%, transparent); color: var(--violet); }',
-      '.mh-kpi-icon.is-amber { background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 35%, transparent); color: var(--amber); }',
+      /* Top-Level Workspace Segmented Switcher Bar */
+      '.mh-workspace-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }',
+      '.mh-ws-tabs { display: inline-flex; align-items: center; background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: 10px; padding: 4px; gap: 4px; }',
+      '.mh-ws-tab { appearance: none; border: 1px solid transparent; background: transparent; color: var(--text-secondary); font-family: var(--font-body); font-size: 13px; font-weight: 500; padding: 7px 18px; border-radius: 7px; cursor: pointer; transition: background 150ms ease, color 150ms ease, border-color 150ms ease; white-space: nowrap; line-height: 1.25; }',
+      '.mh-ws-tab:hover { color: var(--text-primary); }',
+      '.mh-ws-tab.is-active { background: var(--bg-elevated); color: var(--text-primary); border-color: var(--border-default); }',
+      '.mh-ws-status { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-secondary); white-space: nowrap; letter-spacing: -0.005em; }',
+      '.mh-ws-dot { width: 7px; height: 7px; border-radius: 9999px; display: inline-block; flex-shrink: 0; }',
+      '.mh-ws-dot.is-emerald { background: var(--emerald); }',
+      '.mh-ws-dot.is-amber { background: var(--amber); }',
+      '.mh-ws-dot.is-cyan { background: var(--accent); }',
+      '.mh-ws-dot.is-muted { background: var(--text-muted); }',
+      '.mh-ws-dot.is-empty { background: transparent; border: 1.5px solid var(--text-muted); width: 8px; height: 8px; }',
 
-      /* Upper Split (7 / 5) */
-      '.mh-upper-split { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--gap, 16px); align-items: stretch; }',
-      '@media (max-width: 1080px) { .mh-upper-split { grid-template-columns: minmax(0, 1fr); } }',
-      '.mh-panel { background: var(--bg-card); border: 1px solid var(--border-default); border-radius: var(--radius-lg, 8px); padding: var(--card-pad, 16px); display: flex; flex-direction: column; gap: 14px; min-width: 0; }',
-      '.mh-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }',
-      '.mh-panel-title { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-display); font-size: 14px; font-weight: 600; color: var(--text-primary); letter-spacing: -0.015em; margin: 0; }',
-      '.mh-panel-title .material-symbols-outlined { color: var(--accent); font-size: 19px; }',
+      /* Airy Borderless 4-Metric Summary Strip */
+      '.mh-metric-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); padding: 20px 0; }',
+      '.mh-metric-item { display: flex; flex-direction: column; gap: 8px; padding: 2px 24px; min-width: 0; }',
+      '.mh-metric-item:first-child { padding-left: 0; }',
+      '.mh-metric-item:not(:first-child) { border-left: 1px solid var(--border-subtle); }',
+      '.mh-metric-label { font-size: 12px; font-weight: 400; color: var(--text-muted); line-height: 1.3; }',
+      '.mh-metric-value { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-size: 26px; font-weight: 600; line-height: 1.15; letter-spacing: -0.025em; color: var(--text-primary); }',
+      '.mh-metric-unit { font-size: 19px; font-weight: 500; color: var(--text-secondary); margin-left: 1px; }',
+      '@media (max-width: 900px) { .mh-metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px 0; } .mh-metric-item { padding: 14px 20px; } .mh-metric-item:nth-child(odd) { padding-left: 0; border-left: none; } .mh-metric-item:nth-child(n+3) { border-top: 1px solid var(--border-subtle); } }',
+      '@media (max-width: 520px) { .mh-metric-strip { grid-template-columns: minmax(0, 1fr); } .mh-metric-item { padding: 12px 0; border-left: none !important; } .mh-metric-item:not(:first-child) { border-top: 1px solid var(--border-subtle); } }',
 
-      /* Highlight flash when scrolled via routeParams.focusUpload */
-      '@keyframes mhPulseOutline { 0% { box-shadow: 0 0 0 0 var(--accent-soft); border-color: var(--accent); } 50% { box-shadow: 0 0 0 4px var(--accent-soft); border-color: var(--accent); } 100% { box-shadow: none; border-color: var(--border-default); } }',
-      '.mh-highlight-pulse { animation: mhPulseOutline 1.2s ease 2; }',
+      /* Deploy Workspace 2-Column Split */
+      '.mh-deploy-split { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(300px, 0.7fr); gap: 28px; align-items: start; }',
+      '@media (max-width: 1080px) { .mh-deploy-split { grid-template-columns: minmax(0, 1fr); } }',
+      '.mh-panel { background: var(--bg-card); border: 1px solid var(--border-default); border-radius: 12px; padding: 28px; display: flex; flex-direction: column; gap: 20px; min-width: 0; }',
+      '.mh-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }',
+      '.mh-panel-title { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--text-primary); letter-spacing: -0.015em; margin: 0; }',
+      '.mh-panel-title .material-symbols-outlined { color: var(--text-secondary); font-size: 18px; }',
+      '.mh-section-title { font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--text-primary); letter-spacing: -0.015em; margin: 0; }',
 
-      /* Segmented Tabs */
-      '.mh-seg { display: inline-flex; align-items: center; background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: var(--radius-md, 6px); padding: 2px; gap: 2px; }',
-      '.mh-seg-btn { appearance: none; border: none; background: transparent; color: var(--text-secondary); font-family: var(--font-body); font-size: 12px; font-weight: 500; padding: 5px 10px; border-radius: calc(var(--radius-md, 6px) - 2px); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: background 150ms ease, color 150ms ease; white-space: nowrap; }',
+      /* Highlight flash when focusing upload panel */
+      '@keyframes mhPulseOutline { 0% { box-shadow: 0 0 0 0 var(--accent-soft); border-color: var(--accent); } 50% { box-shadow: 0 0 0 3px var(--accent-soft); border-color: var(--accent); } 100% { box-shadow: none; border-color: var(--border-default); } }',
+      '.mh-highlight-pulse { animation: mhPulseOutline 1.1s ease 1; }',
+
+      /* Segmented Controls */
+      '.mh-seg { display: inline-flex; align-items: center; background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: 8px; padding: 3px; gap: 3px; }',
+      '.mh-seg-btn { appearance: none; border: 1px solid transparent; background: transparent; color: var(--text-secondary); font-family: var(--font-body); font-size: 12.5px; font-weight: 500; padding: 6px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: background 150ms ease, color 150ms ease, border-color 150ms ease; white-space: nowrap; }',
       '.mh-seg-btn:hover { color: var(--text-primary); }',
-      '.mh-seg-btn.is-active { background: var(--bg-elevated); color: var(--accent); box-shadow: inset 0 0 0 1px var(--border-accent); }',
+      '.mh-seg-btn.is-active { background: var(--bg-elevated); color: var(--text-primary); border-color: var(--border-default); }',
 
       /* Dropzone */
-      '.mh-dropzone { border: 1px dashed var(--border-accent); background: var(--bg-inset); border-radius: var(--radius-lg, 8px); padding: 14px; transition: border-color 150ms ease, background 150ms ease; }',
+      '.mh-dropzone { border: 1px dashed var(--border-strong); background: var(--bg-inset); border-radius: 10px; padding: 22px 20px; transition: border-color 150ms ease, background 150ms ease; }',
+      '.mh-dropzone:hover { border-color: var(--border-accent); }',
       '.mh-dropzone.is-dragover { border-color: var(--accent); background: var(--accent-soft); }',
-      '.mh-dropzone-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }',
-      '.mh-dropzone-info { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }',
-      '.mh-dropzone-icon { width: 40px; height: 40px; border-radius: var(--radius-lg, 8px); background: var(--accent-soft); border: 1px solid var(--border-accent); color: var(--accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }',
-      '.mh-dropzone-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }',
-      '.mh-file-list { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-subtle); max-height: 132px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }',
-      '.mh-file-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; border-radius: var(--radius-sm, 4px); background: var(--bg-card); border: 1px solid var(--border-subtle); font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); }',
+      '.mh-dropzone-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }',
+      '.mh-dropzone-info { display: flex; align-items: center; gap: 14px; min-width: 0; flex: 1; }',
+      '.mh-dropzone-icon { width: 44px; height: 44px; border-radius: 10px; background: var(--bg-elevated); border: 1px solid var(--border-default); color: var(--accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }',
+      '.mh-dropzone-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }',
+      '.mh-dropzone-foot { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }',
+      '.mh-file-list { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-subtle); max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }',
+      '.mh-file-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-subtle); font-family: var(--font-mono); font-size: 11.5px; color: var(--text-secondary); }',
       '.mh-file-row-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }',
 
-      /* Form Grids & Inputs */
-      '.mh-field-label { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; font-weight: 500; color: var(--text-secondary); margin-bottom: 5px; }',
-      '.mh-identity-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 0.7fr); gap: 10px; }',
+      /* Form Grids & Inputs (Airy 40px Inputs) */
+      '.mh-field-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 500; color: var(--text-secondary); margin-bottom: 8px; }',
+      '.mh-identity-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 0.7fr); gap: 14px; }',
       '@media (max-width: 680px) { .mh-identity-grid { grid-template-columns: minmax(0, 1fr); } }',
-      '.mh-two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }',
+      '.mh-two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }',
       '@media (max-width: 720px) { .mh-two-col { grid-template-columns: minmax(0, 1fr); } }',
-      '.mh-input, .mh-select, .mh-textarea { width: 100%; box-sizing: border-box; background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: var(--radius-md, 6px); color: var(--text-primary); font-family: var(--font-body); font-size: 12.5px; padding: 6px 10px; transition: border-color 150ms ease, box-shadow 150ms ease; outline: none; }',
+      '.mh-input, .mh-select, .mh-textarea { width: 100%; box-sizing: border-box; background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: 8px; color: var(--text-primary); font-family: var(--font-body); font-size: 13px; padding: 8px 12px; transition: border-color 150ms ease, box-shadow 150ms ease; outline: none; }',
+      '.mh-input, .mh-select { min-height: 40px; }',
       '.mh-input:focus, .mh-select:focus, .mh-textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }',
       '.mh-input::placeholder, .mh-textarea::placeholder { color: var(--text-muted); }',
-      '.mh-textarea { font-family: var(--font-mono); font-size: 12px; line-height: 1.5; resize: vertical; }',
+      '.mh-textarea { font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; padding: 12px 14px; resize: vertical; }',
 
       /* Server Multi-Select Chips */
-      '.mh-chip-wrap { display: flex; flex-wrap: wrap; gap: 6px; }',
-      '.mh-server-chip { appearance: none; background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: var(--radius-md, 6px); padding: 5px 9px; color: var(--text-secondary); font-family: var(--font-mono); font-size: 11.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 150ms ease; }',
-      '.mh-server-chip:hover { border-color: var(--border-accent); color: var(--text-primary); }',
-      '.mh-server-chip.is-selected { background: var(--accent-soft); border-color: var(--border-accent); color: var(--accent); font-weight: 500; }',
+      '.mh-chip-wrap { display: flex; flex-wrap: wrap; gap: 8px; }',
+      '.mh-server-chip { appearance: none; background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: 8px; padding: 7px 12px; color: var(--text-secondary); font-family: var(--font-mono); font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; transition: all 150ms ease; }',
+      '.mh-server-chip:hover { border-color: var(--border-strong); color: var(--text-primary); }',
+      '.mh-server-chip.is-selected { background: var(--bg-elevated); border-color: var(--border-accent); color: var(--text-primary); font-weight: 500; }',
       '.mh-server-chip.is-bare.is-selected { background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 45%, transparent); color: var(--amber); }',
       '.mh-server-chip.is-offline.is-selected { background: var(--rose-soft); border-color: color-mix(in srgb, var(--rose) 45%, transparent); color: var(--rose); }',
-      '.mh-chip-meta { font-size: 10px; opacity: 0.78; }',
+      '.mh-chip-meta { font-size: 11px; color: var(--text-muted); }',
 
       /* Warning / Notice Banners */
-      '.mh-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 9px 12px; border-radius: var(--radius-md, 6px); font-size: 12px; line-height: 1.45; }',
-      '.mh-banner.is-amber { background: var(--amber-soft); border: 1px solid color-mix(in srgb, var(--amber) 40%, transparent); color: var(--amber); }',
-      '.mh-banner.is-rose { background: var(--rose-soft); border: 1px solid color-mix(in srgb, var(--rose) 40%, transparent); color: var(--rose); }',
+      '.mh-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 11px 14px; border-radius: 8px; font-size: 12.5px; line-height: 1.45; }',
+      '.mh-banner.is-amber { background: var(--amber-soft); border: 1px solid color-mix(in srgb, var(--amber) 32%, transparent); color: var(--amber); }',
+      '.mh-banner.is-rose { background: var(--rose-soft); border: 1px solid color-mix(in srgb, var(--rose) 32%, transparent); color: var(--rose); }',
       '.mh-banner.is-cyan { background: var(--accent-soft); border: 1px solid var(--border-accent); color: var(--accent); }',
       '.mh-banner-main { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 200px; }',
 
       /* Gateway Preview Bar */
-      '.mh-gateway-bar { background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: var(--radius-md, 6px); padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }',
-      '.mh-gateway-url { display: flex; align-items: center; gap: 7px; font-family: var(--font-mono); font-size: 12px; min-width: 0; flex: 1; }',
+      '.mh-gateway-bar { background: var(--bg-inset); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 11px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }',
+      '.mh-gateway-url { display: flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 12px; min-width: 0; flex: 1; }',
       '.mh-gateway-url-val { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.mh-gateway-meta { display: inline-flex; align-items: center; gap: 10px; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted); flex-shrink: 0; }',
 
       /* Collapsible Advanced Config */
-      '.mh-advanced-box { border: 1px solid var(--border-subtle); border-radius: var(--radius-md, 6px); background: var(--bg-inset); overflow: hidden; }',
-      '.mh-advanced-toggle { width: 100%; appearance: none; border: none; background: transparent; padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-secondary); font-family: var(--font-body); font-size: 12px; font-weight: 500; cursor: pointer; transition: background 150ms ease, color 150ms ease; }',
+      '.mh-advanced-box { border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-inset); overflow: hidden; }',
+      '.mh-advanced-toggle { width: 100%; appearance: none; border: none; background: transparent; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--text-secondary); font-family: var(--font-body); font-size: 12.5px; font-weight: 500; cursor: pointer; transition: background 150ms ease, color 150ms ease; }',
       '.mh-advanced-toggle:hover { background: var(--bg-elevated); color: var(--text-primary); }',
-      '.mh-advanced-body { padding: 12px; border-top: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 12px; background: var(--bg-card); }',
-      '.mh-env-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto auto; gap: 6px; align-items: center; }',
+      '.mh-advanced-body { padding: 18px; border-top: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 16px; background: var(--bg-card); }',
+      '.mh-env-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto auto; gap: 8px; align-items: center; }',
 
-      /* Pre-flight Checklist */
-      '.mh-preflight-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }',
-      '.mh-preflight-pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 9999px; font-family: var(--font-mono); font-size: 11px; border: 1px solid var(--border-default); background: var(--bg-inset); color: var(--text-secondary); }',
-      '.mh-preflight-pill.is-pass { background: var(--emerald-soft); border-color: color-mix(in srgb, var(--emerald) 35%, transparent); color: var(--emerald); }',
-      '.mh-preflight-pill.is-warn { background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 35%, transparent); color: var(--amber); }',
-      '.mh-preflight-pill.is-fail { background: var(--rose-soft); border-color: color-mix(in srgb, var(--rose) 35%, transparent); color: var(--rose); }',
-
-      /* Upload Footer */
-      '.mh-upload-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 6px; border-top: 1px solid var(--border-subtle); }',
+      /* Calm Subtle Pre-flight Checklist Strip */
+      '.mh-upload-footer { display: flex; flex-direction: column; gap: 16px; padding-top: 18px; border-top: 1px solid var(--border-subtle); }',
+      '.mh-preflight-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 11px 14px; border-radius: 8px; background: var(--bg-inset); border: 1px solid var(--border-subtle); }',
+      '.mh-preflight-item { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.35; color: var(--text-muted); }',
+      '.mh-preflight-item .material-symbols-outlined { font-size: 14px; flex-shrink: 0; }',
+      '.mh-preflight-item.is-pass { color: var(--text-secondary); }',
+      '.mh-preflight-item.is-pass .material-symbols-outlined { color: var(--emerald); }',
+      '.mh-preflight-item.is-pending { color: var(--text-muted); }',
+      '.mh-preflight-item.is-pending .material-symbols-outlined { color: var(--text-muted); opacity: 0.7; }',
+      '.mh-preflight-item.is-warn { color: var(--text-secondary); }',
+      '.mh-preflight-item.is-warn .material-symbols-outlined { color: var(--amber); }',
+      '.mh-preflight-item.is-fail { color: var(--rose); }',
+      '.mh-preflight-item.is-fail .material-symbols-outlined { color: var(--rose); }',
+      '.mh-upload-cta-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }',
 
       /* Pipeline Stepper */
-      '.mh-pipeline-list { display: flex; flex-direction: column; gap: 12px; flex: 1; justify-content: center; padding: 4px 0; }',
-      '.mh-step-item { display: flex; align-items: flex-start; gap: 11px; position: relative; }',
-      '.mh-step-item:not(:last-child)::after { content: ""; position: absolute; left: 12px; top: 27px; bottom: -11px; width: 1px; background: var(--border-default); }',
+      '.mh-pipeline-list { display: flex; flex-direction: column; gap: 18px; padding: 4px 0; }',
+      '.mh-step-item { display: flex; align-items: flex-start; gap: 13px; position: relative; }',
+      '.mh-step-item:not(:last-child)::after { content: ""; position: absolute; left: 13px; top: 30px; bottom: -16px; width: 1px; background: var(--border-default); }',
       '.mh-step-item.is-done:not(:last-child)::after { background: color-mix(in srgb, var(--emerald) 45%, transparent); }',
-      '.mh-step-circle { width: 25px; height: 25px; border-radius: 9999px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid var(--border-default); background: var(--bg-inset); color: var(--text-muted); font-family: var(--font-mono); font-size: 11px; font-weight: 600; z-index: 1; }',
-      '.mh-step-item.is-done .mh-step-circle { background: var(--emerald-soft); border-color: color-mix(in srgb, var(--emerald) 55%, transparent); color: var(--emerald); }',
+      '.mh-step-circle { width: 27px; height: 27px; border-radius: 9999px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid var(--border-default); background: var(--bg-inset); color: var(--text-muted); font-family: var(--font-mono); font-size: 11px; font-weight: 600; z-index: 1; }',
+      '.mh-step-item.is-done .mh-step-circle { background: var(--emerald-soft); border-color: color-mix(in srgb, var(--emerald) 50%, transparent); color: var(--emerald); }',
       '.mh-step-item.is-running .mh-step-circle { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }',
-      '.mh-step-item.is-error .mh-step-circle { background: var(--rose-soft); border-color: color-mix(in srgb, var(--rose) 55%, transparent); color: var(--rose); }',
-      '.mh-step-content { flex: 1; min-width: 0; }',
+      '.mh-step-item.is-error .mh-step-circle { background: var(--rose-soft); border-color: color-mix(in srgb, var(--rose) 50%, transparent); color: var(--rose); }',
+      '.mh-step-content { flex: 1; min-width: 0; padding-top: 2px; }',
       '.mh-step-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }',
-      '.mh-step-title { font-size: 12.5px; font-weight: 500; color: var(--text-primary); }',
+      '.mh-step-title { font-size: 13px; font-weight: 500; color: var(--text-primary); }',
       '.mh-step-item.is-idle .mh-step-title, .mh-step-item.is-pending .mh-step-title { color: var(--text-secondary); }',
       '.mh-step-item.is-running .mh-step-title { color: var(--accent); }',
       '.mh-step-item.is-error .mh-step-title { color: var(--rose); }',
       '.mh-step-time { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }',
       '.mh-step-item.is-done .mh-step-time { color: var(--emerald); }',
       '.mh-step-item.is-running .mh-step-time { color: var(--accent); }',
-      '.mh-step-detail { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-      '.mh-step-progress { height: 4px; border-radius: 9999px; background: var(--bg-elevated); overflow: hidden; margin-top: 6px; }',
+      '.mh-step-detail { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.mh-step-progress { height: 4px; border-radius: 9999px; background: var(--bg-elevated); overflow: hidden; margin-top: 8px; }',
       '.mh-step-progress-fill { height: 100%; border-radius: 9999px; background: var(--accent); transition: width 220ms ease; }',
       '.mh-step-item.is-done .mh-step-progress-fill { background: var(--emerald); }',
-      '.mh-pipeline-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--border-subtle); }',
+      '.mh-pipeline-foot { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; border-top: 1px solid var(--border-subtle); }',
+      '.mh-pipeline-foot-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }',
       '.mh-batch-row { display: flex; flex-wrap: wrap; gap: 6px; }',
 
       /* Runtime Matrix Toolbar */
-      '.mh-runtime-section { display: flex; flex-direction: column; gap: 14px; }',
-      '.mh-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }',
-      '.mh-toolbar-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }',
+      '.mh-runtime-section { display: flex; flex-direction: column; gap: 20px; }',
+      '.mh-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }',
+      '.mh-toolbar-left { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }',
+      '.mh-toolbar-count { font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); }',
       '.mh-toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }',
       '.mh-search-box { position: relative; display: flex; align-items: center; }',
-      '.mh-search-box .material-symbols-outlined { position: absolute; left: 9px; font-size: 16px; color: var(--text-muted); pointer-events: none; }',
-      '.mh-search-box .mh-input { padding-left: 30px; width: 210px; }',
+      '.mh-search-box .material-symbols-outlined { position: absolute; left: 11px; font-size: 15px; color: var(--text-muted); pointer-events: none; }',
+      '.mh-toolbar-input { height: 36px; min-height: 36px; width: 208px; padding: 6px 12px 6px 33px; background: var(--bg-card); border: 1px solid var(--border-default); border-radius: 8px; color: var(--text-primary); font-size: 12.5px; outline: none; transition: border-color 150ms ease, box-shadow 150ms ease; }',
+      '.mh-toolbar-input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }',
+      '.mh-toolbar-input::placeholder { color: var(--text-muted); }',
+      '.mh-toolbar-select { height: 36px; min-height: 36px; width: auto; min-width: 112px; padding: 6px 10px; background: var(--bg-card); border: 1px solid var(--border-default); border-radius: 8px; color: var(--text-secondary); font-size: 12.5px; cursor: pointer; outline: none; transition: border-color 150ms ease, color 150ms ease; }',
+      '.mh-toolbar-select:hover { border-color: var(--border-strong); color: var(--text-primary); }',
+      '.mh-toolbar-select:focus { border-color: var(--accent); }',
+      '.mh-btn-toolbar { height: 36px; padding: 0 11px; background: var(--bg-card); border: 1px solid var(--border-default); border-radius: 8px; color: var(--text-secondary); font-size: 12.5px; }',
+      '.mh-btn-toolbar:hover:not(:disabled) { border-color: var(--border-strong); color: var(--text-primary); background: var(--bg-elevated); }',
+      '.mh-view-seg { display: inline-flex; align-items: center; height: 36px; background: var(--bg-card); border: 1px solid var(--border-default); border-radius: 8px; padding: 3px; gap: 2px; }',
+      '.mh-view-seg .mh-seg-btn { height: 28px; padding: 0 8px; border-radius: 5px; }',
 
-      /* MCP Cards Grid */
-      '.mh-cards-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }',
+      /* Calm, Spacious MCP Service Cards */
+      '.mh-cards-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }',
       '@media (max-width: 1220px) { .mh-cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }',
       '@media (max-width: 740px) { .mh-cards-grid { grid-template-columns: minmax(0, 1fr); } }',
-      '.mh-mcp-card { background: var(--bg-card); border: 1px solid var(--border-default); border-radius: var(--radius-lg, 8px); padding: 14px 15px; display: flex; flex-direction: column; gap: 11px; transition: border-color 150ms ease, background 150ms ease; min-width: 0; }',
-      '.mh-mcp-card:hover { border-color: var(--border-accent); }',
-      '.mh-mcp-card.is-stopped { opacity: 0.85; }',
-      '.mh-mcp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }',
-      '.mh-mcp-title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; flex-wrap: wrap; }',
-      '.mh-mcp-name { font-family: var(--font-display); font-size: 14px; font-weight: 600; color: var(--text-primary); cursor: pointer; background: none; border: none; padding: 0; text-align: left; letter-spacing: -0.01em; transition: color 150ms ease; }',
+      '.mh-mcp-card { background: var(--bg-card); border: 1px solid var(--border-default); border-radius: 12px; padding: 24px; display: flex; flex-direction: column; gap: 16px; transition: border-color 160ms ease, background 160ms ease; min-width: 0; }',
+      '.mh-mcp-card:hover { border-color: var(--border-strong); }',
+      '.mh-mcp-card.is-stopped { opacity: 0.78; }',
+      '.mh-mcp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }',
+      '.mh-mcp-title-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }',
+      '.mh-mcp-name { font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--text-primary); cursor: pointer; background: none; border: none; padding: 0; text-align: left; letter-spacing: -0.015em; transition: color 150ms ease; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       '.mh-mcp-name:hover { color: var(--accent); }',
-      '.mh-mcp-ver { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); }',
-      '.mh-endpoint-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--bg-inset); border: 1px solid var(--border-subtle); border-radius: var(--radius-md, 6px); padding: 6px 9px; min-width: 0; }',
-      '.mh-endpoint-text { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-      '.mh-caps-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); }',
-      '.mh-caps-group { display: flex; align-items: center; gap: 10px; }',
-      '.mh-caps-group strong { color: var(--text-primary); font-weight: 600; }',
-      '.mh-metrics-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }',
-      '.mh-metric-head { display: flex; align-items: center; justify-content: space-between; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); margin-bottom: 4px; }',
-      '.mh-metric-head span:last-child { color: var(--text-secondary); }',
-      '.mh-micro-bar { height: 4px; border-radius: 9999px; background: var(--bg-elevated); overflow: hidden; }',
-      '.mh-micro-fill { height: 100%; border-radius: 9999px; transition: width 250ms ease; }',
-      '.mh-micro-fill.is-cpu { background: var(--accent); }',
-      '.mh-micro-fill.is-ram { background: var(--emerald); }',
-      '.mh-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }',
-      '.mh-spark-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }',
-      '.mh-spark-svg { width: 82px; height: 22px; flex-shrink: 0; display: block; }',
-      '.mh-card-actions { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }',
-      '.mh-icon-btn { appearance: none; border: 1px solid transparent; background: transparent; color: var(--text-secondary); width: 27px; height: 27px; border-radius: var(--radius-md, 6px); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: all 150ms ease; padding: 0; }',
-      '.mh-icon-btn:hover:not(:disabled) { background: var(--bg-elevated); border-color: var(--border-default); color: var(--text-primary); }',
-      '.mh-icon-btn.is-accent:hover:not(:disabled) { color: var(--accent); border-color: var(--border-accent); }',
+      '.mh-mcp-server { font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); flex-shrink: 0; white-space: nowrap; }',
+      '.mh-mcp-ver { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); }',
+      '.mh-endpoint-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--bg-inset); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 9px 12px; min-width: 0; }',
+      '.mh-endpoint-text { font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.mh-caps-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); }',
+      '.mh-caps-group { display: inline-flex; align-items: center; gap: 8px; }',
+      '.mh-caps-group strong { color: var(--text-primary); font-weight: 500; margin-left: 2px; }',
+      '.mh-sep { color: var(--text-muted); opacity: 0.55; }',
+      '.mh-mcp-proto { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }',
+      '.mh-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 2px; }',
+      '.mh-card-metrics { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }',
+      '.mh-card-metrics span { color: var(--text-secondary); }',
+      '.mh-card-actions { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }',
+      '.mh-icon-btn { appearance: none; border: 1px solid transparent; background: transparent; color: var(--text-muted); width: 28px; height: 28px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background 150ms ease, color 150ms ease, border-color 150ms ease; padding: 0; }',
+      '.mh-icon-btn:hover:not(:disabled) { background: var(--bg-elevated); color: var(--text-primary); }',
+      '.mh-icon-btn.is-accent:hover:not(:disabled) { color: var(--accent); }',
       '.mh-icon-btn.is-emerald:hover:not(:disabled) { color: var(--emerald); }',
-      '.mh-icon-btn.is-danger:hover:not(:disabled) { color: var(--rose); border-color: color-mix(in srgb, var(--rose) 35%, transparent); }',
-      '.mh-icon-btn:disabled { opacity: 0.45; cursor: not-allowed; }',
+      '.mh-icon-btn.is-danger:hover:not(:disabled) { color: var(--rose); }',
+      '.mh-icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }',
 
       /* Status Dots & Badges */
-      '.mh-dot { width: 8px; height: 8px; border-radius: 9999px; display: inline-block; flex-shrink: 0; }',
+      '.mh-dot { width: 7px; height: 7px; border-radius: 9999px; display: inline-block; flex-shrink: 0; }',
       '.mh-dot.is-emerald { background: var(--emerald); }',
       '.mh-dot.is-amber { background: var(--amber); }',
       '.mh-dot.is-rose { background: var(--rose); }',
       '.mh-dot.is-cyan { background: var(--accent); }',
-      '.mh-dot.is-pulse { box-shadow: 0 0 0 0 var(--emerald-soft); animation: mhDotPulse 2s infinite; }',
-      '.mh-dot.is-amber.is-pulse { animation: mhDotPulseAmber 2s infinite; }',
-      '@keyframes mhDotPulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--emerald) 55%, transparent); } 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }',
-      '@keyframes mhDotPulseAmber { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--amber) 55%, transparent); } 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }',
+      '.mh-dot.is-pulse { box-shadow: 0 0 0 0 var(--emerald-soft); animation: mhDotPulse 2.4s infinite; }',
+      '.mh-dot.is-amber.is-pulse { animation: mhDotPulseAmber 2.4s infinite; }',
+      '@keyframes mhDotPulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--emerald) 45%, transparent); } 70% { box-shadow: 0 0 0 5px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }',
+      '@keyframes mhDotPulseAmber { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--amber) 45%, transparent); } 70% { box-shadow: 0 0 0 5px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }',
       '@keyframes mhSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }',
       '.mh-spin { animation: mhSpin 0.9s linear infinite; display: inline-block; }',
       '@media (prefers-reduced-motion: reduce) { .mh-dot.is-pulse, .mh-spin, .mh-highlight-pulse { animation: none !important; } }',
       'html[data-reduced-motion="true"] .mh-dot.is-pulse, html[data-reduced-motion="true"] .mh-spin, html[data-reduced-motion="true"] .mh-highlight-pulse { animation: none !important; }',
 
-      '.mh-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 9999px; font-family: var(--font-mono); font-size: 10.5px; font-weight: 500; line-height: 1.4; white-space: nowrap; border: 1px solid var(--border-default); background: var(--bg-elevated); color: var(--text-secondary); }',
-      '.mh-pill.is-violet { background: var(--violet-soft); border-color: color-mix(in srgb, var(--violet) 35%, transparent); color: var(--violet); }',
-      '.mh-pill.is-emerald { background: var(--emerald-soft); border-color: color-mix(in srgb, var(--emerald) 35%, transparent); color: var(--emerald); }',
-      '.mh-pill.is-amber { background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 35%, transparent); color: var(--amber); }',
-      '.mh-pill.is-rose { background: var(--rose-soft); border-color: color-mix(in srgb, var(--rose) 35%, transparent); color: var(--rose); }',
+      '.mh-pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 9999px; font-family: var(--font-mono); font-size: 11px; font-weight: 500; line-height: 1.35; white-space: nowrap; border: 1px solid var(--border-default); background: var(--bg-elevated); color: var(--text-secondary); }',
+      '.mh-pill.is-violet { background: var(--violet-soft); border-color: color-mix(in srgb, var(--violet) 30%, transparent); color: var(--violet); }',
+      '.mh-pill.is-emerald { background: var(--emerald-soft); border-color: color-mix(in srgb, var(--emerald) 30%, transparent); color: var(--emerald); }',
+      '.mh-pill.is-amber { background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 30%, transparent); color: var(--amber); }',
+      '.mh-pill.is-rose { background: var(--rose-soft); border-color: color-mix(in srgb, var(--rose) 30%, transparent); color: var(--rose); }',
       '.mh-pill.is-cyan { background: var(--accent-soft); border-color: var(--border-accent); color: var(--accent); }',
 
       /* Table View */
-      '.mh-table-wrap { background: var(--bg-card); border: 1px solid var(--border-default); border-radius: var(--radius-lg, 8px); overflow-x: auto; }',
-      '.mh-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }',
-      '.mh-table th { text-align: left; padding: 10px 12px; font-family: var(--font-mono); font-size: 11px; font-weight: 500; color: var(--text-muted); border-bottom: 1px solid var(--border-default); background: var(--bg-inset); white-space: nowrap; }',
-      '.mh-table td { padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; color: var(--text-primary); }',
+      '.mh-table-wrap { background: var(--bg-card); border: 1px solid var(--border-default); border-radius: 12px; overflow-x: auto; }',
+      '.mh-table { width: 100%; border-collapse: collapse; font-size: 13px; }',
+      '.mh-table th { text-align: left; padding: 12px 16px; font-family: var(--font-mono); font-size: 11px; font-weight: 500; color: var(--text-muted); border-bottom: 1px solid var(--border-default); background: var(--bg-inset); white-space: nowrap; }',
+      '.mh-table td { padding: 14px 16px; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; color: var(--text-primary); }',
       '.mh-table tbody tr:last-child td { border-bottom: none; }',
       '.mh-table tbody tr:hover td { background: var(--bg-elevated); }',
+      '.mh-spark-svg { width: 82px; height: 22px; flex-shrink: 0; display: block; }',
 
       /* Buttons */
-      '.mh-btn { appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 12px; border-radius: var(--radius-md, 6px); font-family: var(--font-body); font-size: 12.5px; font-weight: 500; cursor: pointer; border: 1px solid var(--border-default); background: var(--bg-elevated); color: var(--text-primary); transition: all 150ms ease; white-space: nowrap; }',
-      '.mh-btn:hover:not(:disabled) { border-color: var(--border-accent); }',
-      '.mh-btn:disabled { opacity: 0.5; cursor: not-allowed; }',
-      '.mh-btn-sm { padding: 4px 9px; font-size: 11.5px; }',
+      '.mh-btn { appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px; border-radius: 8px; font-family: var(--font-body); font-size: 13px; font-weight: 500; cursor: pointer; border: 1px solid var(--border-default); background: var(--bg-elevated); color: var(--text-primary); transition: all 150ms ease; white-space: nowrap; }',
+      '.mh-btn:hover:not(:disabled) { border-color: var(--border-strong); }',
+      '.mh-btn:disabled { opacity: 0.45; cursor: not-allowed; }',
+      '.mh-btn-sm { padding: 6px 11px; font-size: 12px; border-radius: 7px; }',
       '.mh-btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }',
       '.mh-btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }',
       '.mh-btn-ghost { background: transparent; border-color: var(--border-default); color: var(--text-secondary); }',
-      '.mh-btn-ghost:hover:not(:disabled) { background: var(--bg-elevated); color: var(--text-primary); }',
-      '.mh-btn-danger { background: var(--rose-soft); border-color: color-mix(in srgb, var(--rose) 40%, transparent); color: var(--rose); }',
+      '.mh-btn-ghost:hover:not(:disabled) { background: var(--bg-elevated); color: var(--text-primary); border-color: var(--border-strong); }',
+      '.mh-btn-danger { background: var(--rose-soft); border-color: color-mix(in srgb, var(--rose) 35%, transparent); color: var(--rose); }',
       '.mh-btn-danger:hover:not(:disabled) { border-color: var(--rose); }',
 
       /* Toggle Switch */
-      '.mh-toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; color: var(--text-primary); user-select: none; }',
+      '.mh-toggle { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; font-size: 12.5px; color: var(--text-primary); user-select: none; }',
       '.mh-toggle-track { width: 34px; height: 18px; border-radius: 9999px; background: var(--bg-elevated); border: 1px solid var(--border-default); position: relative; transition: background 150ms ease, border-color 150ms ease; flex-shrink: 0; }',
       '.mh-toggle-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 9999px; background: var(--text-secondary); transition: transform 150ms ease, background 150ms ease; }',
       '.mh-toggle input { position: absolute; opacity: 0; width: 0; height: 0; }',
@@ -552,25 +583,25 @@
       '.mh-toggle input:checked + .mh-toggle-track::after { transform: translateX(16px); background: var(--accent); }',
 
       /* Drawer Interior */
-      '.mh-drawer-wrap { display: flex; flex-direction: column; gap: 14px; }',
-      '.mh-drawer-tabs { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border-default); padding-bottom: 8px; flex-wrap: wrap; }',
-      '.mh-drawer-tab { appearance: none; border: 1px solid transparent; background: transparent; color: var(--text-secondary); font-family: var(--font-body); font-size: 12.5px; font-weight: 500; padding: 6px 11px; border-radius: var(--radius-md, 6px); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 150ms ease; }',
+      '.mh-drawer-wrap { display: flex; flex-direction: column; gap: 16px; }',
+      '.mh-drawer-tabs { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border-default); padding-bottom: 10px; flex-wrap: wrap; }',
+      '.mh-drawer-tab { appearance: none; border: 1px solid transparent; background: transparent; color: var(--text-secondary); font-family: var(--font-body); font-size: 12.5px; font-weight: 500; padding: 6px 12px; border-radius: 7px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 150ms ease; }',
       '.mh-drawer-tab:hover { color: var(--text-primary); background: var(--bg-elevated); }',
-      '.mh-drawer-tab.is-active { background: var(--accent-soft); border-color: var(--border-accent); color: var(--accent); }',
+      '.mh-drawer-tab.is-active { background: var(--bg-elevated); border-color: var(--border-default); color: var(--text-primary); }',
       '.mh-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }',
       '@media (max-width: 540px) { .mh-kv-grid { grid-template-columns: minmax(0, 1fr); } }',
-      '.mh-kv-item { background: var(--bg-inset); border: 1px solid var(--border-subtle); border-radius: var(--radius-md, 6px); padding: 9px 11px; min-width: 0; }',
+      '.mh-kv-item { background: var(--bg-inset); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 10px 12px; min-width: 0; }',
       '.mh-kv-k { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }',
       '.mh-kv-v { font-family: var(--font-mono); font-size: 12px; color: var(--text-primary); word-break: break-all; }',
       '.mh-tool-list { display: flex; flex-direction: column; gap: 6px; max-height: 200px; overflow-y: auto; }',
-      '.mh-tool-item { appearance: none; width: 100%; text-align: left; background: var(--bg-inset); border: 1px solid var(--border-subtle); border-radius: var(--radius-md, 6px); padding: 8px 10px; cursor: pointer; transition: all 150ms ease; display: flex; flex-direction: column; gap: 3px; }',
-      '.mh-tool-item:hover { border-color: var(--border-accent); background: var(--bg-elevated); }',
+      '.mh-tool-item { appearance: none; width: 100%; text-align: left; background: var(--bg-inset); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 9px 11px; cursor: pointer; transition: all 150ms ease; display: flex; flex-direction: column; gap: 3px; }',
+      '.mh-tool-item:hover { border-color: var(--border-strong); background: var(--bg-elevated); }',
       '.mh-tool-item.is-selected { background: var(--accent-soft); border-color: var(--accent); }',
       '.mh-tool-item-name { font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--text-primary); display: flex; align-items: center; justify-content: space-between; gap: 8px; }',
       '.mh-tool-item.is-selected .mh-tool-item-name { color: var(--accent); }',
       '.mh-tool-item-desc { font-size: 11.5px; color: var(--text-secondary); line-height: 1.4; }',
-      '.mh-code-slot { background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: var(--radius-md, 6px); padding: 11px 12px; font-family: var(--font-mono); font-size: 11.5px; line-height: 1.55; color: var(--text-primary); overflow-x: auto; max-height: 300px; overflow-y: auto; white-space: pre; margin: 0; tab-size: 2; }',
-      '.mh-log-viewport { background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: var(--radius-md, 6px); padding: 10px 12px; font-family: var(--font-mono); font-size: 11.5px; line-height: 1.6; max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }',
+      '.mh-code-slot { background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: 8px; padding: 12px 14px; font-family: var(--font-mono); font-size: 11.5px; line-height: 1.6; color: var(--text-primary); overflow-x: auto; max-height: 300px; overflow-y: auto; white-space: pre; margin: 0; tab-size: 2; }',
+      '.mh-log-viewport { background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: 8px; padding: 12px 14px; font-family: var(--font-mono); font-size: 11.5px; line-height: 1.65; max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }',
       '.mh-log-line { display: flex; align-items: baseline; gap: 8px; word-break: break-word; }',
       '.mh-log-ts { color: var(--text-muted); flex-shrink: 0; }',
       '.mh-log-lvl { font-weight: 600; flex-shrink: 0; min-width: 42px; }',
@@ -579,8 +610,14 @@
       '.mh-log-lvl.ERROR { color: var(--rose); }',
       '.mh-log-src { color: var(--violet); flex-shrink: 0; }',
       '.mh-log-msg { color: var(--text-primary); flex: 1; }',
-      '.mh-schema-chips { display: flex; flex-wrap: wrap; gap: 5px; }',
-      '.mh-empty-box { background: var(--bg-card); border: 1px dashed var(--border-default); border-radius: var(--radius-lg, 8px); padding: 34px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--text-secondary); }'
+      '.mh-schema-chips { display: flex; flex-wrap: wrap; gap: 6px; }',
+
+      /* Serene Centered Empty State */
+      '.mh-empty-box { background: var(--bg-card); border: 1px dashed var(--border-default); border-radius: 12px; padding: 56px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--text-secondary); }',
+      '.mh-empty-icon { width: 48px; height: 48px; border-radius: 12px; background: var(--bg-inset); border: 1px solid var(--border-default); display: flex; align-items: center; justify-content: center; color: var(--text-muted); margin-bottom: 2px; }',
+      '.mh-empty-title { font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--text-primary); letter-spacing: -0.015em; }',
+      '.mh-empty-desc { font-size: 13px; color: var(--text-muted); max-width: 420px; line-height: 1.6; }',
+      '.mh-empty-actions { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; }'
     ].join('\n');
     document.head.appendChild(style);
   }
@@ -732,10 +769,15 @@
 
   function getExposedProtocolLabel(transport, bridgeMode) {
     if (transport === 'stdio') {
-      return bridgeMode === 'auto-sse' ? 'stdio->SSE' : 'stdio->HTTP';
+      return bridgeMode === 'auto-sse' ? 'stdio→SSE' : 'stdio→HTTP';
     }
     if (transport === 'sse') return 'SSE';
     return 'Streamable HTTP';
+  }
+
+  function formatProtocolDisplay(mcp) {
+    var raw = (mcp && mcp.exposedProtocol) || getExposedProtocolLabel(mcp && mcp.transport, mcp && mcp.bridgeMode);
+    return String(raw || 'Streamable HTTP').replace(/->/g, '→');
   }
 
   function getExposedUrlPreview(adapter, server, draft) {
@@ -1342,28 +1384,40 @@
 
     // 1. Source / Command readiness
     var sourceOk = false;
-    var sourceText = '代码包/命令就绪';
+    var sourceStatus = 'pass';
+    var sourceText = '代码包与入口就绪';
     if (draft.activeTab === 'files') {
       sourceOk = draft.files.length > 0 || !!draft.archiveBase64 || !!draft.command.trim();
-      if (!sourceOk) sourceText = '请先拖入本地包或加载示例';
+      if (!sourceOk) {
+        sourceStatus = 'pending';
+        sourceText = '待选择本地包或示例';
+      }
     } else if (draft.activeTab === 'mcp-json') {
       sourceOk = !draft.mcpJsonError && draft.mcpJsonEntries.length > 0 && !!draft.command.trim();
-      if (draft.mcpJsonError) sourceText = 'mcp.json 格式错误';
-      else if (!sourceOk) sourceText = '请粘贴有效 mcp.json';
+      if (draft.mcpJsonError) {
+        sourceStatus = 'fail';
+        sourceText = 'mcp.json 格式错误';
+      } else if (!sourceOk) {
+        sourceStatus = 'pending';
+        sourceText = '待粘贴有效 mcp.json';
+      }
     } else {
       sourceOk = !!draft.pkgSpec.trim() && !!draft.command.trim();
-      if (!sourceOk) sourceText = '请输入包名或 Git 地址';
+      if (!sourceOk) {
+        sourceStatus = 'pending';
+        sourceText = '待输入包名或 Git 地址';
+      }
     }
 
     // 2. Target nodes Agent Ready
     var nodeStatus = 'pass';
-    var nodeText = '目标节点 Agent Ready (' + selectedServers.length + ')';
+    var nodeText = '目标节点就绪 (' + selectedServers.length + ')';
     if (selectedServers.length === 0) {
-      nodeStatus = 'fail';
-      nodeText = '请选择至少 1 个目标节点';
+      nodeStatus = 'pending';
+      nodeText = '待选择目标节点';
     } else if (bareServers.length > 0) {
-      nodeStatus = 'fail';
-      nodeText = bareServers[0].name + ' 未初始化 Agent';
+      nodeStatus = 'warn';
+      nodeText = bareServers[0].name + ' 需初始化 Agent';
     } else if (offlineServers.length > 0) {
       nodeStatus = 'fail';
       nodeText = offlineServers[0].name + ' 节点离线';
@@ -1378,22 +1432,25 @@
         return m.slug === slugVal && draft.selectedServerIds.indexOf(m.serverId) !== -1;
       });
     }
-    var slugStatus = !slugSyntaxOk ? 'fail' : conflictingMcps.length > 0 ? 'warn' : 'pass';
-    var slugText = !slugSyntaxOk
-      ? 'Slug 需为小写字母/数字/连字符'
+    var slugStatus = !slugVal ? 'pending' : !slugSyntaxOk ? 'fail' : conflictingMcps.length > 0 ? 'warn' : 'pass';
+    var slugText = !slugVal
+      ? '待填写路由 Slug'
+      : !slugSyntaxOk
+      ? 'Slug 仅支持小写字母/数字/-'
       : conflictingMcps.length > 0
-      ? 'Slug 已有实例（将覆盖升级）'
-      : 'Slug 合法无冲突';
+      ? 'Slug 已有实例（覆盖升级）'
+      : 'Slug 路由校验通过';
 
     // 4. Required fields
     var fieldsOk = Boolean(draft.name.trim() && slugSyntaxOk && (draft.command.trim() || draft.transport !== 'stdio'));
-    var fieldsText = fieldsOk ? '必填参数完整' : '缺少服务名或启动命令';
+    var fieldsStatus = fieldsOk ? 'pass' : 'pending';
+    var fieldsText = fieldsOk ? '必填参数完整' : '待补充服务名与命令';
 
     var checks = [
-      { id: 'source', status: sourceOk ? 'pass' : 'fail', text: sourceText },
+      { id: 'source', status: sourceStatus, text: sourceText },
       { id: 'nodes', status: nodeStatus, text: nodeText },
       { id: 'slug', status: slugStatus, text: slugText },
-      { id: 'fields', status: fieldsOk ? 'pass' : 'fail', text: fieldsText }
+      { id: 'fields', status: fieldsStatus, text: fieldsText }
     ];
 
     var canDeploy = sourceOk && allReady && slugSyntaxOk && fieldsOk && pageState.pipeline.status !== 'running';
@@ -1415,68 +1472,163 @@
   function renderPageSkeleton(container) {
     container.innerHTML =
       '<div class="mh-root">' +
-      '  <section data-slot="kpi"></section>' +
-      '  <section class="mh-upper-split">' +
-      '    <div class="mh-panel" id="mh-upload-panel">' +
-      '      <div class="mh-panel-head">' +
-      '        <h2 class="mh-panel-title">' +
-      '          <span class="material-symbols-outlined">upload_file</span>' +
-      '          <span>本地 MCP 上传与分发</span>' +
-      '        </h2>' +
-      '        <div data-slot="upload-tabs"></div>' +
-      '      </div>' +
-      '      <div data-slot="upload-source-body"></div>' +
-      '      <div class="mh-identity-grid">' +
-      '        <div>' +
-      '          <label class="mh-field-label"><span>MCP 服务名称</span><span class="mh-mono" style="color:var(--text-muted);font-size:10px;">display name</span></label>' +
-      '          <input type="text" class="mh-input" data-input="name" placeholder="例如 echo-tools-mcp" autocomplete="off" />' +
-      '        </div>' +
-      '        <div>' +
-      '          <label class="mh-field-label"><span>网关路由 Slug</span><span data-slot="slug-hint" class="mh-mono" style="font-size:10px;color:var(--text-muted);">/mcp/:slug</span></label>' +
-      '          <input type="text" class="mh-input mh-mono" data-input="slug" placeholder="例如 echo-tools" autocomplete="off" />' +
-      '        </div>' +
-      '        <div>' +
-      '          <label class="mh-field-label"><span>版本号</span><span class="mh-mono" style="color:var(--text-muted);font-size:10px;">semver</span></label>' +
-      '          <input type="text" class="mh-input mh-mono" data-input="version" placeholder="1.0.0" autocomplete="off" />' +
-      '        </div>' +
-      '      </div>' +
-      '      <div data-slot="upload-servers"></div>' +
-      '      <div data-slot="upload-protocol"></div>' +
-      '      <div data-slot="gateway-preview"></div>' +
-      '      <div data-slot="upload-advanced"></div>' +
-      '      <div class="mh-upload-footer">' +
-      '        <div data-slot="preflight" class="mh-preflight-wrap"></div>' +
-      '        <div data-slot="deploy-cta" style="display:flex;align-items:center;gap:8px;"></div>' +
-      '      </div>' +
+      '  <div class="mh-workspace-bar">' +
+      '    <div class="mh-ws-tabs" role="tablist" aria-label="工作区视图">' +
+      '      <button type="button" class="mh-ws-tab is-active" data-workspace-tab="runtime" role="tab" aria-selected="true">运行态服务</button>' +
+      '      <button type="button" class="mh-ws-tab" data-workspace-tab="deploy" role="tab" aria-selected="false">上传与部署</button>' +
       '    </div>' +
-      '    <div class="mh-panel" data-slot="pipeline"></div>' +
-      '  </section>' +
-      '  <section class="mh-runtime-section">' +
-      '    <div class="mh-toolbar">' +
-      '      <div class="mh-toolbar-left">' +
-      '        <h2 class="mh-panel-title">' +
-      '          <span class="material-symbols-outlined">deployed_code</span>' +
-      '          <span>远程 MCP 工作状态</span>' +
-      '        </h2>' +
-      '        <span data-slot="runtime-count" class="mh-pill">0 个实例</span>' +
-      '      </div>' +
-      '      <div class="mh-toolbar-right">' +
-      '        <div class="mh-search-box">' +
-      '          <span class="material-symbols-outlined">search</span>' +
-      '          <input type="text" class="mh-input" data-filter="search" placeholder="过滤名称 / Slug / 工具..." autocomplete="off" />' +
+      '    <div class="mh-ws-status" data-slot="ws-status"></div>' +
+      '  </div>' +
+      '  <div class="mh-pane" data-pane="runtime">' +
+      '    <section data-slot="kpi"></section>' +
+      '    <section class="mh-runtime-section">' +
+      '      <div class="mh-toolbar">' +
+      '        <div class="mh-toolbar-left">' +
+      '          <h2 class="mh-section-title">远程 MCP 工作状态</h2>' +
+      '          <span data-slot="runtime-count" class="mh-toolbar-count"></span>' +
       '        </div>' +
-      '        <select class="mh-select" data-filter="server" style="width:auto;min-width:128px;"></select>' +
-      '        <div data-slot="status-filter"></div>' +
-      '        <button type="button" class="mh-btn mh-btn-ghost mh-btn-sm" data-action="sync-remote" title="从远端 Agent 拉取最新 MCP 实例列表">' +
-      '          <span class="material-symbols-outlined" data-role="sync-icon" style="font-size:15px;">sync</span>' +
-      '          <span>同步远端列表</span>' +
-      '        </button>' +
-      '        <div data-slot="view-switch"></div>' +
+      '        <div class="mh-toolbar-right">' +
+      '          <div class="mh-search-box">' +
+      '            <span class="material-symbols-outlined">search</span>' +
+      '            <input type="text" class="mh-toolbar-input" data-filter="search" placeholder="过滤服务名称..." autocomplete="off" />' +
+      '          </div>' +
+      '          <select class="mh-toolbar-select" data-filter="server" aria-label="按节点筛选"></select>' +
+      '          <select class="mh-toolbar-select" data-filter="status" aria-label="按状态筛选">' +
+      '            <option value="all">全部状态</option>' +
+      '            <option value="running">运行中</option>' +
+      '            <option value="stopped">已停止</option>' +
+      '            <option value="degraded">告警</option>' +
+      '          </select>' +
+      '          <button type="button" class="mh-btn mh-btn-toolbar" data-action="sync-remote" title="从远端 Agent 拉取最新 MCP 实例列表">' +
+      '            <span class="material-symbols-outlined" data-role="sync-icon" style="font-size:15px;">sync</span>' +
+      '            <span>同步</span>' +
+      '          </button>' +
+      '          <div data-slot="view-switch"></div>' +
+      '        </div>' +
       '      </div>' +
-      '    </div>' +
-      '    <div data-slot="runtime-matrix"></div>' +
-      '  </section>' +
+      '      <div data-slot="runtime-matrix"></div>' +
+      '    </section>' +
+      '  </div>' +
+      '  <div class="mh-pane is-hidden" data-pane="deploy">' +
+      '    <section class="mh-deploy-split">' +
+      '      <div class="mh-panel" id="mh-upload-panel">' +
+      '        <div class="mh-panel-head">' +
+      '          <h2 class="mh-panel-title">' +
+      '            <span class="material-symbols-outlined">upload_file</span>' +
+      '            <span>本地 MCP 上传与分发</span>' +
+      '          </h2>' +
+      '          <div data-slot="upload-tabs"></div>' +
+      '        </div>' +
+      '        <div data-slot="upload-source-body"></div>' +
+      '        <div class="mh-identity-grid">' +
+      '          <div>' +
+      '            <label class="mh-field-label"><span>MCP 服务名称</span><span class="mh-mono" style="color:var(--text-muted);font-size:10.5px;">display name</span></label>' +
+      '            <input type="text" class="mh-input" data-input="name" placeholder="例如 echo-tools-mcp" autocomplete="off" />' +
+      '          </div>' +
+      '          <div>' +
+      '            <label class="mh-field-label"><span>网关路由 Slug</span><span data-slot="slug-hint" class="mh-mono" style="font-size:10.5px;color:var(--text-muted);">/mcp/:slug</span></label>' +
+      '            <input type="text" class="mh-input mh-mono" data-input="slug" placeholder="例如 echo-tools" autocomplete="off" />' +
+      '          </div>' +
+      '          <div>' +
+      '            <label class="mh-field-label"><span>版本号</span><span class="mh-mono" style="color:var(--text-muted);font-size:10.5px;">semver</span></label>' +
+      '            <input type="text" class="mh-input mh-mono" data-input="version" placeholder="1.0.0" autocomplete="off" />' +
+      '          </div>' +
+      '        </div>' +
+      '        <div data-slot="upload-servers"></div>' +
+      '        <div data-slot="upload-protocol"></div>' +
+      '        <div data-slot="gateway-preview"></div>' +
+      '        <div data-slot="upload-advanced"></div>' +
+      '        <div class="mh-upload-footer">' +
+      '          <div data-slot="preflight" class="mh-preflight-strip"></div>' +
+      '          <div class="mh-upload-cta-row">' +
+      '            <span class="mh-mono" style="font-size:11.5px;color:var(--text-muted);" data-slot="deploy-hint">支持单节点或多节点并发下发</span>' +
+      '            <div data-slot="deploy-cta" style="display:flex;align-items:center;gap:10px;"></div>' +
+      '          </div>' +
+      '        </div>' +
+      '      </div>' +
+      '      <div class="mh-panel" data-slot="pipeline"></div>' +
+      '    </section>' +
+      '  </div>' +
       '</div>';
+  }
+
+  function renderWorkspaceStatus(container, state) {
+    if (!container) return;
+    var slot = container.querySelector('[data-slot="ws-status"]');
+    if (!slot) return;
+    var mcps = state.mcps;
+    var running = mcps.filter(function (m) { return m.status === 'running'; }).length;
+    var degraded = mcps.filter(function (m) { return m.status === 'degraded'; }).length;
+
+    if (pageState.pipeline.status === 'running') {
+      slot.innerHTML =
+        '<span class="mh-ws-dot is-cyan"></span>' +
+        '<span>正在部署 ' + esc(pageState.pipeline.lastDeployedName || 'MCP 服务') + '...</span>';
+      return;
+    }
+
+    if (mcps.length === 0) {
+      slot.innerHTML =
+        '<span class="mh-ws-dot is-empty"></span>' +
+        '<span style="color:var(--text-muted);">尚未部署服务</span>';
+      return;
+    }
+
+    if (running > 0) {
+      slot.innerHTML =
+        '<span class="mh-ws-dot is-emerald"></span>' +
+        '<span>' + running + ' 个实例运行中' + (degraded > 0 ? ' · ' + degraded + ' 告警' : '') + '</span>';
+      return;
+    }
+
+    if (degraded > 0) {
+      slot.innerHTML =
+        '<span class="mh-ws-dot is-amber"></span>' +
+        '<span>' + degraded + ' 个实例告警</span>';
+      return;
+    }
+
+    slot.innerHTML =
+      '<span class="mh-ws-dot is-muted"></span>' +
+      '<span style="color:var(--text-muted);">' + mcps.length + ' 个实例已停止</span>';
+  }
+
+  function syncWorkspaceTabDOM(container, ctx) {
+    if (!container) return;
+    var activeTab = pageState.workspaceTab === 'deploy' ? 'deploy' : 'runtime';
+    var tabBtns = container.querySelectorAll('[data-workspace-tab]');
+    for (var i = 0; i < tabBtns.length; i++) {
+      var isAct = tabBtns[i].getAttribute('data-workspace-tab') === activeTab;
+      tabBtns[i].classList.toggle('is-active', isAct);
+      tabBtns[i].setAttribute('aria-selected', isAct ? 'true' : 'false');
+    }
+    var runtimePane = container.querySelector('[data-pane="runtime"]');
+    var deployPane = container.querySelector('[data-pane="deploy"]');
+    if (runtimePane) runtimePane.classList.toggle('is-hidden', activeTab !== 'runtime');
+    if (deployPane) deployPane.classList.toggle('is-hidden', activeTab !== 'deploy');
+    if (ctx) {
+      renderWorkspaceStatus(container, getStateSafe(ctx));
+    }
+  }
+
+  function switchWorkspaceTab(tab, container, ctx, highlightUpload) {
+    var targetContainer = container || pageState.mountedContainer;
+    var targetCtx = ctx || pageState.mountedCtx;
+    pageState.workspaceTab = tab === 'deploy' ? 'deploy' : 'runtime';
+    if (!targetContainer) return;
+    syncWorkspaceTabDOM(targetContainer, targetCtx);
+    if (pageState.workspaceTab === 'deploy') {
+      syncIdentityInputs(targetContainer);
+      if (highlightUpload) {
+        var panel = document.getElementById('mh-upload-panel');
+        if (panel) {
+          panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          panel.classList.remove('mh-highlight-pulse');
+          void panel.offsetWidth;
+          panel.classList.add('mh-highlight-pulse');
+        }
+      }
+    }
   }
 
   function syncIdentityInputs(container) {
@@ -1497,16 +1649,8 @@
     var servers = state.servers;
 
     var runningMcps = mcps.filter(function (m) { return m.status === 'running'; });
-    var degradedMcps = mcps.filter(function (m) { return m.status === 'degraded'; });
-    var stoppedMcps = mcps.filter(function (m) { return m.status === 'stopped'; });
-
     var readyServers = servers.filter(function (s) { return s.agentState === 'ready'; });
-    var bareServers = servers.filter(function (s) { return s.agentState === 'bare'; });
-
     var totalCalls = mcps.reduce(function (sum, m) { return sum + (Number(m.requests24h) || 0); }, 0);
-    var totalTools = runningMcps.reduce(function (sum, m) {
-      return sum + (m.toolsCount != null ? Number(m.toolsCount) : (Array.isArray(m.tools) ? m.tools.length : 0));
-    }, 0);
 
     var latSource = runningMcps.length ? runningMcps : mcps;
     var latVals = latSource
@@ -1516,41 +1660,23 @@
       ? Math.round(latVals.reduce(function (a, b) { return a + b; }, 0) / latVals.length)
       : 0;
 
-    var modeText = state.settings.connectionMode === 'live' ? 'Live Agent 实时直连' : 'Mock 演示沙箱';
-
     slot.innerHTML =
-      '<div class="mh-kpi-grid">' +
-      '  <div class="mh-kpi-card">' +
-      '    <div style="min-width:0;">' +
-      '      <div class="mh-kpi-label">运行中 MCP</div>' +
-      '      <div class="mh-kpi-value">' + runningMcps.length + '<span style="color:var(--text-muted);font-weight:500;">/' + mcps.length + '</span></div>' +
-      '      <div class="mh-kpi-sub">' + (degradedMcps.length ? degradedMcps.length + ' 告警 · ' : '') + stoppedMcps.length + ' 已停止</div>' +
-      '    </div>' +
-      '    <div class="mh-kpi-icon is-emerald"><span class="material-symbols-outlined">play_circle</span></div>' +
+      '<div class="mh-metric-strip">' +
+      '  <div class="mh-metric-item">' +
+      '    <div class="mh-metric-label">运行中 MCP</div>' +
+      '    <div class="mh-metric-value">' + runningMcps.length + '/' + mcps.length + '</div>' +
       '  </div>' +
-      '  <div class="mh-kpi-card">' +
-      '    <div style="min-width:0;">' +
-      '      <div class="mh-kpi-label">Agent 就绪节点</div>' +
-      '      <div class="mh-kpi-value">' + readyServers.length + '<span style="color:var(--text-muted);font-weight:500;">/' + servers.length + '</span></div>' +
-      '      <div class="mh-kpi-sub">' + (servers.length === 0 ? '尚未添加远端服务器' : (bareServers.length > 0 ? bareServers.length + ' 台待初始化 Bare 节点' : (readyServers.length === servers.length ? '全部配置节点健康在线' : (servers.length - readyServers.length) + ' 台节点离线或异常'))) + '</div>' +
-      '    </div>' +
-      '    <div class="mh-kpi-icon is-cyan"><span class="material-symbols-outlined">dns</span></div>' +
+      '  <div class="mh-metric-item">' +
+      '    <div class="mh-metric-label">Agent 就绪节点</div>' +
+      '    <div class="mh-metric-value">' + readyServers.length + '/' + servers.length + '</div>' +
       '  </div>' +
-      '  <div class="mh-kpi-card">' +
-      '    <div style="min-width:0;">' +
-      '      <div class="mh-kpi-label">24h 工具调用总量</div>' +
-      '      <div class="mh-kpi-value">' + esc(formatCompactNumber(totalCalls)) + '</div>' +
-      '      <div class="mh-kpi-sub">在线暴露 ' + totalTools + ' 个 MCP Tools</div>' +
-      '    </div>' +
-      '    <div class="mh-kpi-icon is-violet"><span class="material-symbols-outlined">bolt</span></div>' +
+      '  <div class="mh-metric-item">' +
+      '    <div class="mh-metric-label">24h 工具调用</div>' +
+      '    <div class="mh-metric-value">' + esc(formatCompactNumber(totalCalls)) + '</div>' +
       '  </div>' +
-      '  <div class="mh-kpi-card">' +
-      '    <div style="min-width:0;">' +
-      '      <div class="mh-kpi-label">平均 P95 延迟</div>' +
-      '      <div class="mh-kpi-value">' + (avgP95 > 0 ? avgP95 + '<span style="font-size:15px;font-weight:500;color:var(--text-secondary);">ms</span>' : '--') + '</div>' +
-      '      <div class="mh-kpi-sub">' + esc(modeText) + '</div>' +
-      '    </div>' +
-      '    <div class="mh-kpi-icon"><span class="material-symbols-outlined">speed</span></div>' +
+      '  <div class="mh-metric-item">' +
+      '    <div class="mh-metric-label">平均 P95 延迟</div>' +
+      '    <div class="mh-metric-value">' + (avgP95 > 0 ? avgP95 + '<span class="mh-metric-unit">ms</span>' : '--') + '</div>' +
       '  </div>' +
       '</div>';
   }
@@ -1607,15 +1733,15 @@
         '      </div>' +
         '      <div style="min-width:0;flex:1;">' +
         (hasFiles || hasArchive
-          ? '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">' +
-            '  <span class="mh-mono" style="font-size:12.5px;font-weight:600;color:var(--text-primary);">' + esc(draft.sourceLabel || draft.name) + '</span>' +
+          ? '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+            '  <span class="mh-mono" style="font-size:13px;font-weight:600;color:var(--text-primary);">' + esc(draft.sourceLabel || draft.name) + '</span>' +
             '  <span class="mh-pill is-emerald">已校验 · ' + esc(formatBytes(totalSize)) + '</span>' +
-            (draft.detectedRuntime ? '<span class="mh-pill is-cyan">' + esc(draft.detectedRuntime) + '</span>' : '') +
+            (draft.detectedRuntime ? '<span class="mh-pill">' + esc(draft.detectedRuntime) + '</span>' : '') +
             (draft.skippedCount > 0 ? '<span class="mh-pill">已忽略 ' + draft.skippedCount + ' 项</span>' : '') +
             '</div>' +
-            '<div style="font-size:11.5px;color:var(--text-secondary);margin-top:3px;">' + esc(draft.detectedSummary) + '</div>'
-          : '<div style="font-size:12.5px;font-weight:600;color:var(--text-primary);">拖拽本地 MCP 项目目录、源码文件或 .zip 归档包到此处</div>' +
-            '<div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">自动识别 <code class="mh-mono" style="color:var(--accent);">package.json</code> / <code class="mh-mono" style="color:var(--accent);">pyproject.toml</code> / <code class="mh-mono" style="color:var(--accent);">mcp.json</code> 并预填启动命令与参数</div>') +
+            '<div style="font-size:12px;color:var(--text-secondary);margin-top:4px;">' + esc(draft.detectedSummary) + '</div>'
+          : '<div style="font-size:13.5px;font-weight:500;color:var(--text-primary);">拖拽本地 MCP 项目目录、源码文件或 .zip 归档包到此处</div>' +
+            '<div style="font-size:12px;color:var(--text-muted);margin-top:4px;">自动识别 <code class="mh-mono" style="color:var(--text-secondary);">package.json</code> / <code class="mh-mono" style="color:var(--text-secondary);">pyproject.toml</code> / <code class="mh-mono" style="color:var(--text-secondary);">mcp.json</code> 并预填启动入口</div>') +
         '      </div>' +
         '    </div>' +
         '    <div class="mh-dropzone-actions">' +
@@ -1629,8 +1755,8 @@
           : '') +
         '    </div>' +
         '  </div>' +
-        '  <div style="margin-top:10px;padding-top:9px;border-top:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
-        '    <span style="font-size:11px;color:var(--text-muted);">想直接体验端到端真实上传与远程 Agent 握手？</span>' +
+        '  <div class="mh-dropzone-foot">' +
+        '    <span style="font-size:12px;color:var(--text-muted);">想直接体验端到端真实上传与远程 Agent 握手？</span>' +
         '    <button type="button" class="mh-btn mh-btn-ghost mh-btn-sm" data-action="load-sample" style="color:var(--accent);border-color:var(--border-accent);">' +
         '      <span class="material-symbols-outlined" style="font-size:15px;">science</span>' +
         '      <span>加载示例本地 MCP 包 (echo-tools-mcp)</span>' +
@@ -1642,20 +1768,20 @@
     }
 
     if (draft.activeTab === 'mcp-json') {
-      var statusBadge = '';
+      var statusHint = '';
       if (draft.mcpJsonError) {
-        statusBadge = '<span class="mh-pill is-rose">' + esc(draft.mcpJsonError) + '</span>';
+        statusHint = '<span style="font-size:12px;color:var(--rose);">' + esc(draft.mcpJsonError) + '</span>';
       } else if (draft.mcpJsonEntries.length > 0) {
-        statusBadge = '<span class="mh-pill is-emerald">解析成功 · 检测到 ' + draft.mcpJsonEntries.length + ' 个服务条目</span>';
+        statusHint = '<span style="font-size:12px;color:var(--emerald);">解析成功 · 检测到 ' + draft.mcpJsonEntries.length + ' 个服务条目</span>';
       } else {
-        statusBadge = '<span class="mh-pill">支持 Claude / Cursor / Antigravity mcp.json</span>';
+        statusHint = '<span style="font-size:12px;color:var(--text-muted);">支持 Claude Desktop / Cursor / Antigravity 标准 mcp.json</span>';
       }
 
       var entriesHtml = '';
       if (draft.mcpJsonEntries.length > 0) {
         entriesHtml =
-          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;">' +
-          '  <span style="font-size:11.5px;color:var(--text-secondary);">选择要部署的条目:</span>' +
+          '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;">' +
+          '  <span style="font-size:12px;color:var(--text-secondary);">选择要部署的条目:</span>' +
           draft.mcpJsonEntries
             .map(function (ent) {
               var active = ent.key === draft.mcpJsonSelectedKey;
@@ -1671,12 +1797,12 @@
       }
 
       slot.innerHTML =
-        '<div style="display:flex;flex-direction:column;gap:8px;">' +
-        '  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
-        '    <div data-slot="mcp-json-status">' + statusBadge + '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:10px;">' +
+        '  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
+        '    <div data-slot="mcp-json-status">' + statusHint + '</div>' +
         '    <button type="button" class="mh-btn mh-btn-ghost mh-btn-sm" data-action="fill-sample-json" style="color:var(--accent);">填入示例 mcp.json</button>' +
         '  </div>' +
-        '  <textarea class="mh-textarea" rows="5" data-input="mcp-json" placeholder=\'{"mcpServers": { "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/data"] } }}\'>' + esc(draft.mcpJsonRaw) + '</textarea>' +
+        '  <textarea class="mh-textarea" rows="6" data-input="mcp-json" placeholder=\'{"mcpServers": { "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/data"] } }}\'>' + esc(draft.mcpJsonRaw) + '</textarea>' +
         '  <div data-slot="mcp-json-entries">' + entriesHtml + '</div>' +
         '</div>';
       return;
@@ -1695,16 +1821,16 @@
       : '$ 输入包名或仓库地址后自动推导启动命令';
 
     slot.innerHTML =
-      '<div style="display:flex;flex-direction:column;gap:10px;background:var(--bg-inset);border:1px solid var(--border-default);border-radius:var(--radius-lg,8px);padding:12px;">' +
-      '  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+      '<div style="display:flex;flex-direction:column;gap:14px;background:var(--bg-inset);border:1px solid var(--border-default);border-radius:10px;padding:18px;">' +
+      '  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
       '    <div class="mh-seg">' +
       '      <button type="button" class="mh-seg-btn' + (draft.pkgKind === 'npx' ? ' is-active' : '') + '" data-pkg-kind="npx">npx (Node)</button>' +
       '      <button type="button" class="mh-seg-btn' + (draft.pkgKind === 'uvx' ? ' is-active' : '') + '" data-pkg-kind="uvx">uvx (Python)</button>' +
       '      <button type="button" class="mh-seg-btn' + (draft.pkgKind === 'git' ? ' is-active' : '') + '" data-pkg-kind="git">Git 仓库</button>' +
       '    </div>' +
-      '    <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' +
+      '    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
       PACKAGE_PRESETS.map(function (p, idx) {
-        return '<button type="button" class="mh-btn mh-btn-ghost mh-btn-sm" data-pkg-preset="' + idx + '" style="font-size:11px;padding:3px 7px;">' + esc(p.label) + '</button>';
+        return '<button type="button" class="mh-btn mh-btn-ghost mh-btn-sm" data-pkg-preset="' + idx + '" style="font-size:11.5px;padding:4px 9px;">' + esc(p.label) + '</button>';
       }).join('') +
       '    </div>' +
       '  </div>' +
@@ -1720,7 +1846,7 @@
       '  </div>' +
       '  <div class="mh-endpoint-bar" data-slot="pkg-cmd-preview">' +
       '    <span class="mh-endpoint-text" style="color:var(--accent);">' + esc(cmdPreview) + '</span>' +
-      '    <span class="mh-pill">' + esc(draft.pkgKind.toUpperCase()) + '</span>' +
+      '    <span class="mh-mcp-proto">' + esc(draft.pkgKind.toUpperCase()) + '</span>' +
       '  </div>' +
       '</div>';
   }
@@ -1763,23 +1889,23 @@
     if (validation.bareServers.length > 0) {
       var bare = validation.bareServers[0];
       warningsHtml +=
-        '<div class="mh-banner is-amber" style="margin-top:8px;">' +
+        '<div class="mh-banner is-amber" style="margin-top:10px;">' +
         '  <div class="mh-banner-main">' +
         '    <span class="material-symbols-outlined">construction</span>' +
         '    <span>节点 <strong class="mh-mono">' + esc(bare.name) + '</strong> 尚未初始化 MCP Relay Agent（Bare 状态），无法直接接收部署。</span>' +
         '  </div>' +
-        '  <button type="button" class="mh-btn mh-btn-sm" data-bootstrap-server="' + esc(bare.id) + '" style="border-color:color-mix(in srgb, var(--amber) 50%, transparent);color:var(--amber);">去初始化该节点 Agent →</button>' +
+        '  <button type="button" class="mh-btn mh-btn-sm" data-bootstrap-server="' + esc(bare.id) + '" style="border-color:color-mix(in srgb, var(--amber) 45%, transparent);color:var(--amber);">去初始化该节点 Agent →</button>' +
         '</div>';
     }
     if (validation.offlineServers.length > 0) {
       var off = validation.offlineServers[0];
       warningsHtml +=
-        '<div class="mh-banner is-rose" style="margin-top:8px;">' +
+        '<div class="mh-banner is-rose" style="margin-top:10px;">' +
         '  <div class="mh-banner-main">' +
         '    <span class="material-symbols-outlined">cloud_off</span>' +
         '    <span>节点 <strong class="mh-mono">' + esc(off.name) + '</strong> 当前处于离线状态，请先检查网络或重新测试连通性。</span>' +
         '  </div>' +
-        '  <button type="button" class="mh-btn mh-btn-sm" data-inspect-server="' + esc(off.id) + '" style="border-color:color-mix(in srgb, var(--rose) 50%, transparent);color:var(--rose);">前往节点诊断 →</button>' +
+        '  <button type="button" class="mh-btn mh-btn-sm" data-inspect-server="' + esc(off.id) + '" style="border-color:color-mix(in srgb, var(--rose) 45%, transparent);color:var(--rose);">前往节点诊断 →</button>' +
         '</div>';
     }
 
@@ -1787,7 +1913,7 @@
       '<div>' +
       '  <div class="mh-field-label">' +
       '    <span>目标 Linux 节点 (支持多选批量分发)</span>' +
-      '    <span class="mh-mono" style="font-size:10.5px;color:var(--text-muted);">已选 ' + draft.selectedServerIds.length + ' / ' + state.servers.length + '</span>' +
+      '    <span class="mh-mono" style="font-size:11px;color:var(--text-muted);">已选 ' + draft.selectedServerIds.length + ' / ' + state.servers.length + '</span>' +
       '  </div>' +
       '  <div class="mh-chip-wrap">' + chipsHtml + '</div>' +
       warningsHtml +
@@ -1803,8 +1929,8 @@
     slot.innerHTML =
       '<div class="mh-two-col">' +
       '  <div>' +
-      '    <label class="mh-field-label"><span>MCP 原生传输协议</span><span class="mh-pill is-violet">' + esc(getExposedProtocolLabel(draft.transport, draft.bridgeMode)) + '</span></label>' +
-      '    <div class="mh-seg" style="width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));">' +
+      '    <label class="mh-field-label"><span>MCP 原生传输协议</span><span class="mh-mcp-proto">' + esc(getExposedProtocolLabel(draft.transport, draft.bridgeMode)) + '</span></label>' +
+      '    <div class="mh-seg" style="width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));min-height:40px;align-items:stretch;">' +
       '      <button type="button" class="mh-seg-btn' + (draft.transport === 'stdio' ? ' is-active' : '') + '" data-transport="stdio" style="justify-content:center;">stdio 本地型</button>' +
       '      <button type="button" class="mh-seg-btn' + (draft.transport === 'streamable-http' ? ' is-active' : '') + '" data-transport="streamable-http" style="justify-content:center;">Streamable HTTP</button>' +
       '      <button type="button" class="mh-seg-btn' + (draft.transport === 'sse' ? ' is-active' : '') + '" data-transport="sse" style="justify-content:center;">SSE</button>' +
@@ -1812,12 +1938,12 @@
       '  </div>' +
       '  <div>' +
       (isStdio
-        ? '<label class="mh-field-label"><span>远端协议自动桥接</span><span style="font-size:10.5px;color:var(--emerald);">Agent 内置 Bridge</span></label>' +
+        ? '<label class="mh-field-label"><span>远端协议自动桥接</span><span style="font-size:11px;color:var(--text-muted);">Agent 内置 Bridge</span></label>' +
           '<select class="mh-select mh-mono" data-select="bridge-mode">' +
           '  <option value="auto-http"' + (draft.bridgeMode !== 'auto-sse' ? ' selected' : '') + '>stdio → Streamable HTTP (推荐)</option>' +
           '  <option value="auto-sse"' + (draft.bridgeMode === 'auto-sse' ? ' selected' : '') + '>stdio → SSE 兼容模式</option>' +
           '</select>'
-        : '<label class="mh-field-label"><span>上游监听端口 (反代直通)</span><span style="font-size:10.5px;color:var(--text-muted);">passthrough</span></label>' +
+        : '<label class="mh-field-label"><span>上游监听端口 (反代直通)</span><span style="font-size:11px;color:var(--text-muted);">passthrough</span></label>' +
           '<input type="number" class="mh-input mh-mono" data-input="upstream-port" min="1024" max="65535" value="' + esc(draft.upstreamPort || 3001) + '" placeholder="3001" />') +
       '  </div>' +
       '</div>';
@@ -1836,13 +1962,14 @@
     slot.innerHTML =
       '<div class="mh-gateway-bar">' +
       '  <div class="mh-gateway-url">' +
-      '    <span style="color:var(--text-secondary);flex-shrink:0;">网关预览:</span>' +
+      '    <span style="color:var(--text-muted);flex-shrink:0;">网关预览</span>' +
       '    <span class="mh-gateway-url-val" title="' + esc(url) + '">' + esc(url) + '</span>' +
-      (extraCount > 0 ? '<span class="mh-pill is-cyan">+' + extraCount + ' 节点</span>' : '') +
+      (extraCount > 0 ? '<span class="mh-mcp-proto" style="color:var(--accent);">+' + extraCount + ' 节点</span>' : '') +
       '  </div>' +
-      '  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
-      '    <span class="mh-pill is-emerald">端口 :' + esc(port) + '</span>' +
-      '    <span class="mh-pill ' + (isTls ? 'is-emerald' : 'is-amber') + '">' + (isTls ? 'TLS 证书就绪' : 'HTTP 内网网关') + '</span>' +
+      '  <div class="mh-gateway-meta">' +
+      '    <span>:' + esc(port) + '</span>' +
+      '    <span class="mh-sep">·</span>' +
+      '    <span style="color:' + (isTls ? 'var(--emerald)' : 'var(--amber)') + ';">' + (isTls ? 'TLS 就绪' : 'HTTP 内网') + '</span>' +
       '    <button type="button" class="mh-icon-btn is-accent" data-copy-text="' + esc(url) + '" title="复制预览端点 URL"><span class="material-symbols-outlined" style="font-size:15px;">content_copy</span></button>' +
       '  </div>' +
       '</div>';
@@ -1875,7 +2002,7 @@
               );
             })
             .join('')
-        : '<div style="font-size:11.5px;color:var(--text-muted);padding:4px 0;">暂无自定义环境变量，点击右侧按钮添加（如 API Key、数据目录路径）。</div>';
+        : '<div style="font-size:12px;color:var(--text-muted);padding:4px 0;">暂无自定义环境变量，点击右侧按钮添加（如 API Key、数据目录路径）。</div>';
 
       bodyHtml =
         '<div class="mh-advanced-body">' +
@@ -1885,7 +2012,7 @@
         '      <input type="text" class="mh-input mh-mono" data-input="command" value="' + esc(draft.command) + '" placeholder="node / python3 / npx / uvx" autocomplete="off" />' +
         '    </div>' +
         '    <div>' +
-        '      <label class="mh-field-label"><span>启动参数 (args)</span><span style="font-size:10px;color:var(--text-muted);">空格分隔或 JSON 数组</span></label>' +
+        '      <label class="mh-field-label"><span>启动参数 (args)</span><span style="font-size:10.5px;color:var(--text-muted);">空格分隔或 JSON 数组</span></label>' +
         '      <input type="text" class="mh-input mh-mono" data-input="args" value="' + esc(draft.argsText) + '" placeholder="dist/index.js /data/workspace" autocomplete="off" />' +
         '    </div>' +
         '  </div>' +
@@ -1906,15 +2033,15 @@
         '        <span class="material-symbols-outlined" style="font-size:14px;">add</span><span>添加变量</span>' +
         '      </button>' +
         '    </div>' +
-        '    <div style="display:flex;flex-direction:column;gap:6px;">' + envRowsHtml + '</div>' +
+        '    <div style="display:flex;flex-direction:column;gap:8px;">' + envRowsHtml + '</div>' +
         '  </div>' +
-        '  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--border-subtle);">' +
+        '  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--border-subtle);">' +
         '    <label class="mh-toggle">' +
         '      <input type="checkbox" data-check="auto-restart"' + (draft.autoRestart ? ' checked' : '') + ' />' +
         '      <span class="mh-toggle-track"></span>' +
         '      <span>进程异常退出时自动拉起守护 (Auto-Restart)</span>' +
         '    </label>' +
-        '    <span class="mh-pill">守护模式: ' + esc(pmLabel) + '</span>' +
+        '    <span class="mh-mcp-proto">守护模式 · ' + esc(pmLabel) + '</span>' +
         '  </div>' +
         '</div>';
     }
@@ -1922,12 +2049,12 @@
     slot.innerHTML =
       '<div class="mh-advanced-box">' +
       '  <button type="button" class="mh-advanced-toggle" data-action="toggle-advanced">' +
-      '    <span style="display:inline-flex;align-items:center;gap:7px;">' +
+      '    <span style="display:inline-flex;align-items:center;gap:8px;">' +
       '      <span class="material-symbols-outlined" style="font-size:16px;">tune</span>' +
       '      <span>高级部署配置（启动命令 / 依赖安装 / 环境变量 / 自动重启）</span>' +
       '    </span>' +
-      '    <span style="display:inline-flex;align-items:center;gap:8px;">' +
-      '      <span class="mh-mono" style="font-size:11px;color:var(--text-muted);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(summary) + '</span>' +
+      '    <span style="display:inline-flex;align-items:center;gap:10px;">' +
+      '      <span class="mh-mono" style="font-size:11.5px;color:var(--text-muted);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(summary) + '</span>' +
       '      <span class="material-symbols-outlined" style="font-size:17px;">' + (draft.advancedOpen ? 'expand_less' : 'expand_more') + '</span>' +
       '    </span>' +
       '  </button>' +
@@ -1957,15 +2084,30 @@
     if (pfSlot) {
       pfSlot.innerHTML = res.checks
         .map(function (c) {
-          var icon = c.status === 'pass' ? 'check_circle' : c.status === 'warn' ? 'info' : 'cancel';
+          var icon =
+            c.status === 'pass'
+              ? 'check_circle'
+              : c.status === 'warn'
+              ? 'info'
+              : c.status === 'fail'
+              ? 'cancel'
+              : 'radio_button_unchecked';
           return (
-            '<span class="mh-preflight-pill is-' + c.status + '">' +
-            '  <span class="material-symbols-outlined" style="font-size:13px;">' + icon + '</span>' +
+            '<span class="mh-preflight-item is-' + c.status + '">' +
+            '  <span class="material-symbols-outlined">' + icon + '</span>' +
             '  <span>' + esc(c.text) + '</span>' +
             '</span>'
           );
         })
         .join('');
+    }
+
+    var hintSlot = container.querySelector('[data-slot="deploy-hint"]');
+    if (hintSlot) {
+      var passCnt = res.checks.filter(function (c) { return c.status === 'pass' || c.status === 'warn'; }).length;
+      hintSlot.textContent = res.canDeploy
+        ? '预检已就绪，点击右侧按钮开始部署'
+        : '部署预检进度 ' + passCnt + '/' + res.checks.length;
     }
 
     var ctaSlot = container.querySelector('[data-slot="deploy-cta"]');
@@ -1981,7 +2123,7 @@
         : '上传并部署';
 
       ctaSlot.innerHTML =
-        '<button type="button" class="mh-btn mh-btn-ghost mh-btn-sm" data-action="reset-draft"' + (deploying ? ' disabled' : '') + '>重置</button>' +
+        '<button type="button" class="mh-btn mh-btn-ghost" data-action="reset-draft"' + (deploying ? ' disabled' : '') + '>重置</button>' +
         '<button type="button" class="mh-btn mh-btn-primary" data-action="deploy-submit"' + (res.canDeploy ? '' : ' disabled') + '>' +
         '  <span class="material-symbols-outlined' + (deploying ? ' mh-spin' : '') + '" style="font-size:16px;">' + (deploying ? 'progress_activity' : 'cloud_done') + '</span>' +
         '  <span>' + esc(btnLabel) + '</span>' +
@@ -2005,13 +2147,13 @@
     if (!slot) return;
     var pipe = pageState.pipeline;
 
-    var statusPill = '<span class="mh-pill">就绪待命</span>';
+    var statusText = '<span class="mh-mcp-proto">就绪待命</span>';
     if (pipe.status === 'running') {
-      statusPill = '<span class="mh-pill is-cyan"><span class="material-symbols-outlined mh-spin" style="font-size:12px;">progress_activity</span><span>部署执行中</span></span>';
+      statusText = '<span class="mh-pill is-cyan"><span class="material-symbols-outlined mh-spin" style="font-size:12px;">progress_activity</span><span>部署执行中</span></span>';
     } else if (pipe.status === 'success') {
-      statusPill = '<span class="mh-pill is-emerald">部署成功 · ' + esc(formatMs(pipe.lastTotalMs)) + '</span>';
+      statusText = '<span class="mh-pill is-emerald">部署成功 · ' + esc(formatMs(pipe.lastTotalMs)) + '</span>';
     } else if (pipe.status === 'error') {
-      statusPill = '<span class="mh-pill is-rose">部署中断</span>';
+      statusText = '<span class="mh-pill is-rose">部署中断</span>';
     }
 
     var batchHtml = '';
@@ -2021,7 +2163,7 @@
         pipe.batch
           .map(function (b) {
             var cls = b.status === 'done' ? 'is-emerald' : b.status === 'running' ? 'is-cyan' : b.status === 'error' ? 'is-rose' : '';
-            var glyph = b.status === 'done' ? 'check' : b.status === 'running' ? 'sync' : b.status === 'error' ? 'close' : 'schedule';
+            var glyph = b.status === 'done' ? 'check' : b.status === 'running' ? 'sync' : b.status === 'error' ? 'close' : 'radio_button_unchecked';
             return (
               '<span class="mh-pill ' + cls + '">' +
               '  <span class="material-symbols-outlined' + (b.status === 'running' ? ' mh-spin' : '') + '" style="font-size:12px;">' + glyph + '</span>' +
@@ -2074,30 +2216,38 @@
       '    <span class="material-symbols-outlined">account_tree</span>' +
       '    <span>实时部署流水线</span>' +
       '  </h2>' +
-      '  ' + statusPill +
+      '  ' + statusText +
       '</div>' +
       batchHtml +
       (pipe.status === 'error' && pipe.errorMessage
-        ? '<div class="mh-banner is-rose" style="padding:7px 10px;font-size:11.5px;"><span>' + esc(pipe.errorMessage) + '</span></div>'
+        ? '<div class="mh-banner is-rose" style="padding:9px 12px;font-size:12px;"><span>' + esc(pipe.errorMessage) + '</span></div>'
         : '') +
       '<div class="mh-pipeline-list">' + stepsHtml + '</div>' +
       '<div class="mh-pipeline-foot">' +
-      '  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
-      '    <button type="button" class="mh-btn mh-btn-ghost mh-btn-sm" data-action="open-console-logs">' +
-      '      <span class="material-symbols-outlined" style="font-size:15px;">terminal</span>' +
-      '      <span>查看部署日志</span>' +
-      '    </button>' +
-      '    <button type="button" class="mh-btn mh-btn-ghost mh-btn-sm" data-action="open-console-transfers">' +
-      '      <span class="material-symbols-outlined" style="font-size:15px;">swap_vert</span>' +
-      '      <span>传输队列</span>' +
-      '    </button>' +
+      '  <div class="mh-pipeline-foot-row">' +
+      '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+      '      <button type="button" class="mh-btn mh-btn-ghost mh-btn-sm" data-action="open-console-logs">' +
+      '        <span class="material-symbols-outlined" style="font-size:15px;">terminal</span>' +
+      '        <span>部署日志</span>' +
+      '      </button>' +
+      '      <button type="button" class="mh-btn mh-btn-ghost mh-btn-sm" data-action="open-console-transfers">' +
+      '        <span class="material-symbols-outlined" style="font-size:15px;">swap_vert</span>' +
+      '        <span>传输队列</span>' +
+      '      </button>' +
+      '    </div>' +
+      (lastDeployedMcp
+        ? ''
+        : '<span class="mh-mono" style="font-size:11px;color:var(--text-muted);">5 阶段全链路托管</span>') +
       '  </div>' +
       (lastDeployedMcp
-        ? '<button type="button" class="mh-btn mh-btn-sm" data-inspect-mcp="' + esc(lastDeployedMcp.id) + '" data-inspect-tab="inspector" style="color:var(--accent);border-color:var(--border-accent);">' +
-          '  <span class="material-symbols-outlined" style="font-size:15px;">troubleshoot</span>' +
-          '  <span>调试 ' + esc(lastDeployedMcp.name) + ' →</span>' +
-          '</button>'
-        : '<span class="mh-mono" style="font-size:11px;color:var(--text-muted);">5 阶段全链路托管</span>') +
+        ? '<div class="mh-pipeline-foot-row" style="padding-top:4px;">' +
+          '  <button type="button" class="mh-btn mh-btn-ghost mh-btn-sm" data-workspace-tab="runtime">查看运行态服务</button>' +
+          '  <button type="button" class="mh-btn mh-btn-sm" data-inspect-mcp="' + esc(lastDeployedMcp.id) + '" data-inspect-tab="inspector" style="color:var(--accent);border-color:var(--border-accent);">' +
+          '    <span class="material-symbols-outlined" style="font-size:15px;">troubleshoot</span>' +
+          '    <span>调试 ' + esc(lastDeployedMcp.name) + ' →</span>' +
+          '  </button>' +
+          '</div>'
+        : '') +
       '</div>';
   }
 
@@ -2113,10 +2263,10 @@
         .join('|');
       if (sig !== pageState.lastServerSelectSig || selectEl.options.length === 0) {
         pageState.lastServerSelectSig = sig;
-        var opts = '<option value="all">全部节点 (' + state.mcps.length + ')</option>';
+        var opts = '<option value="all">全部节点</option>';
         state.servers.forEach(function (s) {
           var cnt = state.mcps.filter(function (m) { return m.serverId === s.id; }).length;
-          opts += '<option value="' + esc(s.id) + '">' + esc(s.name) + ' (' + cnt + ')</option>';
+          opts += '<option value="' + esc(s.id) + '">' + esc(s.name) + (cnt > 0 ? ' (' + cnt + ')' : '') + '</option>';
         });
         selectEl.innerHTML = opts;
       }
@@ -2132,17 +2282,10 @@
       searchEl.value = pageState.filters.search;
     }
 
-    // 3. Status filter segmented pills
-    var statusSlot = container.querySelector('[data-slot="status-filter"]');
-    if (statusSlot) {
-      var curSt = pageState.filters.status;
-      statusSlot.innerHTML =
-        '<div class="mh-seg">' +
-        '  <button type="button" class="mh-seg-btn' + (curSt === 'all' ? ' is-active' : '') + '" data-filter-status="all">全部</button>' +
-        '  <button type="button" class="mh-seg-btn' + (curSt === 'running' ? ' is-active' : '') + '" data-filter-status="running">运行中</button>' +
-        '  <button type="button" class="mh-seg-btn' + (curSt === 'stopped' ? ' is-active' : '') + '" data-filter-status="stopped">已停止</button>' +
-        '  <button type="button" class="mh-seg-btn' + (curSt === 'degraded' ? ' is-active' : '') + '" data-filter-status="degraded">告警</button>' +
-        '</div>';
+    // 3. Status dropdown sync
+    var statusSelectEl = container.querySelector('[data-filter="status"]');
+    if (statusSelectEl && statusSelectEl.value !== pageState.filters.status) {
+      statusSelectEl.value = pageState.filters.status;
     }
 
     // 4. Sync icon spin state
@@ -2151,14 +2294,14 @@
       syncIcon.classList.toggle('mh-spin', !!pageState.syncing);
     }
 
-    // 5. View switcher
+    // 5. View switcher (cards / table)
     var viewSlot = container.querySelector('[data-slot="view-switch"]');
     if (viewSlot) {
       var vm = pageState.filters.viewMode;
       viewSlot.innerHTML =
-        '<div class="mh-seg">' +
-        '  <button type="button" class="mh-seg-btn' + (vm === 'cards' ? ' is-active' : '') + '" data-view-mode="cards" title="卡片视图" style="padding:4px 7px;"><span class="material-symbols-outlined" style="font-size:16px;">grid_view</span></button>' +
-        '  <button type="button" class="mh-seg-btn' + (vm === 'table' ? ' is-active' : '') + '" data-view-mode="table" title="列表视图" style="padding:4px 7px;"><span class="material-symbols-outlined" style="font-size:16px;">table_rows</span></button>' +
+        '<div class="mh-view-seg">' +
+        '  <button type="button" class="mh-seg-btn' + (vm === 'cards' ? ' is-active' : '') + '" data-view-mode="cards" title="卡片视图"><span class="material-symbols-outlined" style="font-size:16px;">grid_view</span></button>' +
+        '  <button type="button" class="mh-seg-btn' + (vm === 'table' ? ' is-active' : '') + '" data-view-mode="table" title="列表视图"><span class="material-symbols-outlined" style="font-size:16px;">table_rows</span></button>' +
         '</div>';
     }
   }
@@ -2196,27 +2339,54 @@
   function renderRuntimeMatrix(container, state, ctx) {
     syncRuntimeToolbarControls(container, state);
     var filtered = getFilteredMcps(state);
-    var runningCnt = filtered.filter(function (m) { return m.status === 'running'; }).length;
+    var hasActiveFilter = !!(pageState.filters.search || pageState.filters.serverId !== 'all' || pageState.filters.status !== 'all');
 
     var countBadge = container.querySelector('[data-slot="runtime-count"]');
     if (countBadge) {
-      countBadge.textContent = filtered.length + ' 个实例 · ' + runningCnt + ' 运行中';
+      countBadge.textContent = hasActiveFilter ? filtered.length + ' / ' + state.mcps.length : '';
     }
 
     var slot = container.querySelector('[data-slot="runtime-matrix"]');
     if (!slot) return;
 
-    if (!filtered.length) {
-      var hasActiveFilter = pageState.filters.search || pageState.filters.serverId !== 'all' || pageState.filters.status !== 'all';
+    if (state.mcps.length === 0) {
+      var noServers = state.servers.length === 0;
       slot.innerHTML =
         '<div class="mh-empty-box">' +
-        '  <span class="material-symbols-outlined" style="font-size:32px;color:var(--text-muted);">deployed_code</span>' +
-        '  <div style="font-size:13.5px;font-weight:600;color:var(--text-primary);">' + (hasActiveFilter ? '未找到匹配筛选条件的 MCP 实例' : '暂无已部署的远程 MCP 实例') + '</div>' +
-        '  <div style="font-size:12px;color:var(--text-muted);">' + (hasActiveFilter ? '可以调整搜索关键词、目标节点或状态筛选条件。' : '在上方上传本地代码包，或点击“加载示例本地 MCP 包”快速部署第一个实例。') + '</div>' +
-        '  <div style="display:flex;gap:8px;margin-top:6px;">' +
-        (hasActiveFilter
-          ? '<button type="button" class="mh-btn mh-btn-sm" data-action="clear-filters">清除全部筛选</button>'
-          : '<button type="button" class="mh-btn mh-btn-primary mh-btn-sm" data-action="load-sample-and-scroll">加载示例 MCP 包</button>') +
+        '  <div class="mh-empty-icon"><span class="material-symbols-outlined" style="font-size:22px;">deployed_code</span></div>' +
+        '  <div class="mh-empty-title">尚未部署任何 MCP 服务</div>' +
+        '  <div class="mh-empty-desc">' +
+        (noServers
+          ? '请先配置至少一台远端 Linux 服务器并初始化 Agent，随后即可上传本地 MCP 代码包并托管运行。'
+          : '上传本地 MCP 项目目录、粘贴 mcp.json 或通过 npx / uvx 一键托管至远端节点，自动桥接为 Streamable HTTP / SSE 网关。') +
+        '  </div>' +
+        '  <div class="mh-empty-actions">' +
+        '    <button type="button" class="mh-btn mh-btn-primary" data-action="goto-deploy">' +
+        '      <span class="material-symbols-outlined" style="font-size:16px;">upload</span>' +
+        '      <span>上传第一个 MCP</span>' +
+        '    </button>' +
+        (noServers
+          ? '<button type="button" class="mh-btn mh-btn-ghost" data-action="goto-servers">' +
+            '  <span class="material-symbols-outlined" style="font-size:16px;">dns</span>' +
+            '  <span>前往配置服务器</span>' +
+            '</button>'
+          : '<button type="button" class="mh-btn mh-btn-ghost" data-action="load-sample-and-deploy">' +
+            '  <span class="material-symbols-outlined" style="font-size:16px;">science</span>' +
+            '  <span>载入示例包体验</span>' +
+            '</button>') +
+        '  </div>' +
+        '</div>';
+      return;
+    }
+
+    if (!filtered.length) {
+      slot.innerHTML =
+        '<div class="mh-empty-box" style="padding:44px 24px;">' +
+        '  <div class="mh-empty-icon"><span class="material-symbols-outlined" style="font-size:22px;">search</span></div>' +
+        '  <div class="mh-empty-title">未找到匹配的 MCP 实例</div>' +
+        '  <div class="mh-empty-desc">尝试调整搜索关键词、目标节点或运行状态筛选条件。</div>' +
+        '  <div class="mh-empty-actions">' +
+        '    <button type="button" class="mh-btn mh-btn-ghost mh-btn-sm" data-action="clear-filters">清除筛选条件</button>' +
         '  </div>' +
         '</div>';
       return;
@@ -2227,8 +2397,29 @@
     if (pageState.filters.viewMode === 'table') {
       slot.innerHTML = renderTableView(filtered, state, ctx, showSparks);
     } else {
-      slot.innerHTML = renderCardsView(filtered, state, ctx, showSparks);
+      slot.innerHTML = renderCardsView(filtered, state, ctx);
     }
+  }
+
+  function renderCardActionButtons(mcp) {
+    var busy = !!pageState.busyMcps[mcp.id];
+    var isRunning = mcp.status === 'running' || mcp.status === 'degraded';
+    return (
+      '<div class="mh-card-actions">' +
+      '  <button type="button" class="mh-icon-btn is-accent" data-inspect-mcp="' + esc(mcp.id) + '" data-inspect-tab="inspector" title="调试与详情">' +
+      '    <span class="material-symbols-outlined" style="font-size:16px;">troubleshoot</span>' +
+      '  </button>' +
+      '  <button type="button" class="mh-icon-btn" data-mcp-control="restart" data-mcp-id="' + esc(mcp.id) + '" title="重启实例"' + (busy ? ' disabled' : '') + '>' +
+      '    <span class="material-symbols-outlined' + (busy ? ' mh-spin' : '') + '" style="font-size:16px;">restart_alt</span>' +
+      '  </button>' +
+      (isRunning
+        ? '<button type="button" class="mh-icon-btn is-danger" data-mcp-control="stop" data-mcp-id="' + esc(mcp.id) + '" title="停止实例"' + (busy ? ' disabled' : '') + '><span class="material-symbols-outlined" style="font-size:16px;">stop_circle</span></button>'
+        : '<button type="button" class="mh-icon-btn is-emerald" data-mcp-control="start" data-mcp-id="' + esc(mcp.id) + '" title="启动实例"' + (busy ? ' disabled' : '') + '><span class="material-symbols-outlined" style="font-size:16px;">play_circle</span></button>') +
+      '  <button type="button" class="mh-icon-btn is-danger" data-delete-mcp="' + esc(mcp.id) + '" title="删除实例"' + (busy ? ' disabled' : '') + '>' +
+      '    <span class="material-symbols-outlined" style="font-size:16px;">delete_outline</span>' +
+      '  </button>' +
+      '</div>'
+    );
   }
 
   function renderQuickActionButtons(mcp) {
@@ -2236,19 +2427,19 @@
     var isRunning = mcp.status === 'running' || mcp.status === 'degraded';
     return (
       '<div class="mh-card-actions">' +
+      '  <button type="button" class="mh-icon-btn is-accent" data-inspect-mcp="' + esc(mcp.id) + '" data-inspect-tab="inspector" title="Tools Inspector 调试"><span class="material-symbols-outlined" style="font-size:16px;">troubleshoot</span></button>' +
+      '  <button type="button" class="mh-icon-btn" data-inspect-mcp="' + esc(mcp.id) + '" data-inspect-tab="logs" title="查看实例日志"><span class="material-symbols-outlined" style="font-size:16px;">terminal</span></button>' +
+      '  <button type="button" class="mh-icon-btn" data-mcp-control="restart" data-mcp-id="' + esc(mcp.id) + '" title="重启实例"' + (busy ? ' disabled' : '') + '><span class="material-symbols-outlined' + (busy ? ' mh-spin' : '') + '" style="font-size:16px;">restart_alt</span></button>' +
       (isRunning
-        ? '<button type="button" class="mh-icon-btn is-danger" data-mcp-control="stop" data-mcp-id="' + esc(mcp.id) + '" title="停止实例"' + (busy ? ' disabled' : '') + '><span class="material-symbols-outlined" style="font-size:17px;">stop_circle</span></button>'
-        : '<button type="button" class="mh-icon-btn is-emerald" data-mcp-control="start" data-mcp-id="' + esc(mcp.id) + '" title="启动实例"' + (busy ? ' disabled' : '') + '><span class="material-symbols-outlined" style="font-size:17px;">play_circle</span></button>') +
-      '  <button type="button" class="mh-icon-btn" data-mcp-control="restart" data-mcp-id="' + esc(mcp.id) + '" title="重启实例"' + (busy ? ' disabled' : '') + '><span class="material-symbols-outlined' + (busy ? ' mh-spin' : '') + '" style="font-size:17px;">restart_alt</span></button>' +
-      '  <button type="button" class="mh-icon-btn is-accent" data-inspect-mcp="' + esc(mcp.id) + '" data-inspect-tab="inspector" title="Tools Inspector 调试"><span class="material-symbols-outlined" style="font-size:17px;">troubleshoot</span></button>' +
-      '  <button type="button" class="mh-icon-btn" data-inspect-mcp="' + esc(mcp.id) + '" data-inspect-tab="logs" title="查看实例日志"><span class="material-symbols-outlined" style="font-size:17px;">terminal</span></button>' +
-      '  <button type="button" class="mh-icon-btn" data-redeploy-mcp="' + esc(mcp.id) + '" title="重新部署（载入配置到上传区）"><span class="material-symbols-outlined" style="font-size:17px;">publish</span></button>' +
-      '  <button type="button" class="mh-icon-btn is-danger" data-delete-mcp="' + esc(mcp.id) + '" title="删除 MCP 实例"' + (busy ? ' disabled' : '') + '><span class="material-symbols-outlined" style="font-size:17px;">delete_outline</span></button>' +
+        ? '<button type="button" class="mh-icon-btn is-danger" data-mcp-control="stop" data-mcp-id="' + esc(mcp.id) + '" title="停止实例"' + (busy ? ' disabled' : '') + '><span class="material-symbols-outlined" style="font-size:16px;">stop_circle</span></button>'
+        : '<button type="button" class="mh-icon-btn is-emerald" data-mcp-control="start" data-mcp-id="' + esc(mcp.id) + '" title="启动实例"' + (busy ? ' disabled' : '') + '><span class="material-symbols-outlined" style="font-size:16px;">play_circle</span></button>') +
+      '  <button type="button" class="mh-icon-btn" data-redeploy-mcp="' + esc(mcp.id) + '" title="重新部署（载入配置到上传区）"><span class="material-symbols-outlined" style="font-size:16px;">publish</span></button>' +
+      '  <button type="button" class="mh-icon-btn is-danger" data-delete-mcp="' + esc(mcp.id) + '" title="删除 MCP 实例"' + (busy ? ' disabled' : '') + '><span class="material-symbols-outlined" style="font-size:16px;">delete_outline</span></button>' +
       '</div>'
     );
   }
 
-  function renderCardsView(mcps, state, ctx, showSparks) {
+  function renderCardsView(mcps, state, ctx) {
     var html = mcps
       .map(function (mcp) {
         var srv = findServer(state, mcp.serverId);
@@ -2256,57 +2447,41 @@
         var st = getMcpStatusMeta(mcp.status);
         var toolsCnt = mcp.toolsCount != null ? mcp.toolsCount : (Array.isArray(mcp.tools) ? mcp.tools.length : 0);
         var resCnt = mcp.resourcesCount != null ? mcp.resourcesCount : (Array.isArray(mcp.resources) ? mcp.resources.length : 0);
-        var prmCnt = mcp.promptsCount != null ? mcp.promptsCount : (Array.isArray(mcp.prompts) ? mcp.prompts.length : 0);
         var cpu = mcp.status === 'stopped' ? 0 : Number(mcp.cpuPct) || 0;
         var ram = mcp.status === 'stopped' ? 0 : Number(mcp.memoryMb) || 0;
-        var cpuBar = Math.min(100, Math.max(cpu > 0 ? 3 : 0, Math.round(cpu)));
-        var ramBar = Math.min(100, Math.max(ram > 0 ? 4 : 0, Math.round((ram / 256) * 100)));
-        var sparkColor = mcp.status === 'degraded' ? 'var(--amber)' : mcp.status === 'stopped' ? 'var(--text-muted)' : (mcp.exposedProtocol === 'SSE' ? 'var(--violet)' : 'var(--accent)');
         var endpoint = mcp.endpointUrl || (srv ? getExposedUrlPreview(ctx.adapter, srv, mcp) : '--');
-        var uptimeText = mcp.status === 'stopped' ? '已停止' : formatDuration(ctx, mcp.uptimeSec);
-        var p95Text = mcp.status === 'stopped' || !mcp.p95LatencyMs ? '--' : mcp.p95LatencyMs + 'ms';
+        var protoLabel = formatProtocolDisplay(mcp);
 
         return (
           '<article class="mh-mcp-card' + (mcp.status === 'stopped' ? ' is-stopped' : '') + '">' +
           '  <div class="mh-mcp-head">' +
           '    <div class="mh-mcp-title-wrap">' +
           '      <span class="mh-dot ' + st.dot + '" title="' + esc(st.label) + '"></span>' +
-          '      <button type="button" class="mh-mcp-name" data-inspect-mcp="' + esc(mcp.id) + '" data-inspect-tab="overview">' + esc(mcp.name) + '</button>' +
-          (mcp.version ? '<span class="mh-mcp-ver">v' + esc(mcp.version) + '</span>' : '') +
-          '      <span class="mh-pill">' + esc(srvName) + '</span>' +
+          '      <button type="button" class="mh-mcp-name" data-inspect-mcp="' + esc(mcp.id) + '" data-inspect-tab="overview" title="' + esc(mcp.name) + '">' + esc(mcp.name) + '</button>' +
           '    </div>' +
-          '    <span class="mh-pill is-violet">' + esc(mcp.exposedProtocol || getExposedProtocolLabel(mcp.transport, mcp.bridgeMode)) + '</span>' +
+          '    <span class="mh-mcp-server" title="所属节点 ' + esc(srvName) + '">' + esc(srvName) + '</span>' +
           '  </div>' +
           '  <div class="mh-endpoint-bar">' +
           '    <span class="mh-endpoint-text" title="' + esc(endpoint) + '">' + esc(endpoint) + '</span>' +
-          '    <button type="button" class="mh-icon-btn is-accent" data-copy-text="' + esc(endpoint) + '" title="复制接入端点" style="width:22px;height:22px;">' +
+          '    <button type="button" class="mh-icon-btn is-accent" data-copy-text="' + esc(endpoint) + '" title="复制接入端点" style="width:24px;height:24px;">' +
           '      <span class="material-symbols-outlined" style="font-size:14px;">content_copy</span>' +
           '    </button>' +
           '  </div>' +
           '  <div class="mh-caps-row">' +
           '    <div class="mh-caps-group">' +
-          '      <span>Tools: <strong>' + toolsCnt + '</strong></span>' +
-          '      <span>Resources: <strong>' + resCnt + '</strong></span>' +
-          '      <span>Prompts: <strong>' + prmCnt + '</strong></span>' +
+          '      <span>Tools <strong>' + toolsCnt + '</strong></span>' +
+          '      <span class="mh-sep">·</span>' +
+          '      <span>Resources <strong>' + resCnt + '</strong></span>' +
           '    </div>' +
-          '    <span style="color:var(--text-muted);">' + esc(uptimeText) + ' · P95 ' + esc(p95Text) + '</span>' +
-          '  </div>' +
-          '  <div class="mh-metrics-grid">' +
-          '    <div>' +
-          '      <div class="mh-metric-head"><span>CPU</span><span>' + cpu.toFixed(1).replace(/\.0$/, '') + '%</span></div>' +
-          '      <div class="mh-micro-bar"><div class="mh-micro-fill is-cpu" style="width:' + cpuBar + '%;"></div></div>' +
-          '    </div>' +
-          '    <div>' +
-          '      <div class="mh-metric-head"><span>RAM</span><span>' + Math.round(ram) + 'MB</span></div>' +
-          '      <div class="mh-micro-bar"><div class="mh-micro-fill is-ram" style="width:' + ramBar + '%;"></div></div>' +
-          '    </div>' +
+          '    <span class="mh-mcp-proto">' + esc(protoLabel) + '</span>' +
           '  </div>' +
           '  <div class="mh-card-foot">' +
-          '    <div class="mh-spark-wrap">' +
-          (showSparks ? renderSparklineSvg(ctx, mcp.sparkline, sparkColor) : '') +
-          '      <span class="mh-mono" style="font-size:10.5px;color:var(--text-muted);">' + esc(formatCompactNumber(mcp.requests24h || 0)) + ' req/24h</span>' +
+          '    <div class="mh-card-metrics">' +
+          (mcp.status === 'stopped'
+            ? '<span>已停止</span>'
+            : 'CPU <span>' + cpu.toFixed(1).replace(/\.0$/, '') + '%</span><span class="mh-sep">·</span>RAM <span>' + Math.round(ram) + 'MB</span>') +
           '    </div>' +
-          '    ' + renderQuickActionButtons(mcp) +
+          '    ' + renderCardActionButtons(mcp) +
           '  </div>' +
           '</article>'
         );
@@ -2333,32 +2508,33 @@
         return (
           '<tr>' +
           '  <td>' +
-          '    <div style="display:flex;align-items:center;gap:8px;">' +
+          '    <div style="display:flex;align-items:center;gap:10px;">' +
           '      <span class="mh-dot ' + st.dot + '" title="' + esc(st.label) + '"></span>' +
           '      <div>' +
-          '        <div style="display:flex;align-items:center;gap:6px;">' +
-          '          <button type="button" class="mh-mcp-name" data-inspect-mcp="' + esc(mcp.id) + '" data-inspect-tab="overview">' + esc(mcp.name) + '</button>' +
+          '        <div style="display:flex;align-items:center;gap:7px;">' +
+          '          <button type="button" class="mh-mcp-name" style="font-size:13.5px;" data-inspect-mcp="' + esc(mcp.id) + '" data-inspect-tab="overview">' + esc(mcp.name) + '</button>' +
           (mcp.version ? '<span class="mh-mcp-ver">v' + esc(mcp.version) + '</span>' : '') +
           '        </div>' +
-          (mcp.description ? '<div style="font-size:11px;color:var(--text-muted);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(mcp.description) + '</div>' : '') +
+          (mcp.description ? '<div style="font-size:11.5px;color:var(--text-muted);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(mcp.description) + '</div>' : '') +
           '      </div>' +
           '    </div>' +
           '  </td>' +
-          '  <td><span class="mh-pill">' + esc(srvName) + '</span></td>' +
+          '  <td><span class="mh-mcp-server">' + esc(srvName) + '</span></td>' +
           '  <td>' +
-          '    <div style="display:flex;align-items:center;gap:6px;max-width:280px;">' +
-          '      <span class="mh-pill is-violet">' + esc(mcp.exposedProtocol || getExposedProtocolLabel(mcp.transport, mcp.bridgeMode)) + '</span>' +
+          '    <div style="display:flex;align-items:center;gap:8px;max-width:300px;">' +
+          '      <span class="mh-mcp-proto">' + esc(formatProtocolDisplay(mcp)) + '</span>' +
+          '      <span class="mh-sep">·</span>' +
           '      <span class="mh-endpoint-text" title="' + esc(endpoint) + '">' + esc(endpoint) + '</span>' +
-          '      <button type="button" class="mh-icon-btn is-accent" data-copy-text="' + esc(endpoint) + '" title="复制端点" style="width:22px;height:22px;"><span class="material-symbols-outlined" style="font-size:14px;">content_copy</span></button>' +
+          '      <button type="button" class="mh-icon-btn is-accent" data-copy-text="' + esc(endpoint) + '" title="复制端点" style="width:24px;height:24px;"><span class="material-symbols-outlined" style="font-size:14px;">content_copy</span></button>' +
           '    </div>' +
           '  </td>' +
-          '  <td class="mh-mono" style="font-size:11.5px;white-space:nowrap;">' + toolsCnt + 'T · ' + resCnt + 'R · ' + prmCnt + 'P</td>' +
-          '  <td class="mh-mono" style="font-size:11.5px;white-space:nowrap;">' +
-          '    <div>' + cpu.toFixed(1).replace(/\.0$/, '') + '% · ' + Math.round(ram) + 'MB</div>' +
-          '    <div style="font-size:10.5px;color:var(--text-muted);">' + esc(uptimeText) + ' · P95 ' + esc(p95Text) + '</div>' +
+          '  <td class="mh-mono" style="font-size:12px;color:var(--text-secondary);white-space:nowrap;">' + toolsCnt + 'T · ' + resCnt + 'R · ' + prmCnt + 'P</td>' +
+          '  <td class="mh-mono" style="font-size:12px;white-space:nowrap;">' +
+          '    <div style="color:var(--text-secondary);">' + cpu.toFixed(1).replace(/\.0$/, '') + '% · ' + Math.round(ram) + 'MB</div>' +
+          '    <div style="font-size:11px;color:var(--text-muted);">' + esc(uptimeText) + ' · P95 ' + esc(p95Text) + '</div>' +
           '  </td>' +
           (showSparks ? '<td>' + renderSparklineSvg(ctx, mcp.sparkline, mcp.status === 'stopped' ? 'var(--text-muted)' : 'var(--accent)') + '</td>' : '') +
-          '  <td>' + renderQuickActionButtons(mcp) + '</td>' +
+          '  <td style="text-align:right;">' + renderQuickActionButtons(mcp) + '</td>' +
           '</tr>'
         );
       })
@@ -2375,7 +2551,7 @@
       '        <th>能力 (T/R/P)</th>' +
       '        <th>资源 / 延迟</th>' +
       (showSparks ? '<th>趋势</th>' : '') +
-      '        <th style="text-align:right;">快捷操作</th>' +
+      '        <th style="text-align:right;">操作</th>' +
       '      </tr>' +
       '    </thead>' +
       '    <tbody>' + rows + '</tbody>' +
@@ -2482,6 +2658,7 @@
       return { serverId: srv.id, serverName: srv.name, status: 'pending', error: '' };
     });
 
+    renderWorkspaceStatus(container, state);
     renderPreflightAndCta(container, state);
     renderPipelineSlot(container, state);
 
@@ -2598,6 +2775,7 @@
       pipe.status = successCount === targets.length ? 'success' : (successCount > 0 ? 'success' : 'error');
       var latestState = getStateSafe(ctx);
       if (pageState.mountedContainer) {
+        renderWorkspaceStatus(pageState.mountedContainer, latestState);
         renderPipelineSlot(pageState.mountedContainer, latestState);
         renderPreflightAndCta(pageState.mountedContainer, latestState);
         renderKpiSlot(pageState.mountedContainer, latestState);
@@ -2658,6 +2836,7 @@
       pageState.syncing = false;
       var latest = getStateSafe(ctx);
       if (pageState.mountedContainer) {
+        renderWorkspaceStatus(pageState.mountedContainer, latest);
         renderKpiSlot(pageState.mountedContainer, latest);
         renderRuntimeMatrix(pageState.mountedContainer, latest, ctx);
       }
@@ -2707,7 +2886,10 @@
             ctx.store.updateMcp(mcpId, patch);
           }
         } else if (pageState.mountedContainer) {
-          renderRuntimeMatrix(pageState.mountedContainer, getStateSafe(ctx), ctx);
+          var refreshed = getStateSafe(ctx);
+          renderWorkspaceStatus(pageState.mountedContainer, refreshed);
+          renderKpiSlot(pageState.mountedContainer, refreshed);
+          renderRuntimeMatrix(pageState.mountedContainer, refreshed, ctx);
         }
         toast(ctx, '已' + (actionLabels[action] || action) + ' ' + mcp.name, 'success');
         if (pageState.activeDrawer && pageState.activeDrawer.mcpId === mcpId) {
@@ -2807,17 +2989,12 @@
 
     syncIdentityInputs(container);
     renderUploadPanels(container, ctx);
-    focusUploadSection();
+    switchWorkspaceTab('deploy', container, ctx, true);
     toast(ctx, '已载入 ' + mcp.name + ' 的配置到上传区，可直接修改或重新上传部署', 'info');
   }
 
   function focusUploadSection() {
-    var panel = document.getElementById('mh-upload-panel');
-    if (!panel) return;
-    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    panel.classList.remove('mh-highlight-pulse');
-    void panel.offsetWidth;
-    panel.classList.add('mh-highlight-pulse');
+    switchWorkspaceTab('deploy', pageState.mountedContainer, pageState.mountedCtx, true);
   }
 
   /* =========================================================================
@@ -2904,7 +3081,7 @@
     ctx.ui.openDrawer({
       title: mcp.name + (mcp.version ? ' v' + mcp.version : ''),
       subtitle: (srv ? srv.name : mcp.serverId) + ' · ' + (mcp.endpointUrl || ''),
-      badge: { text: st.label + ' · ' + (mcp.exposedProtocol || getExposedProtocolLabel(mcp.transport, mcp.bridgeMode)), tone: st.tone },
+      badge: { text: st.label + ' · ' + formatProtocolDisplay(mcp), tone: st.tone },
       width: 660,
       render: function (bodyEl, close) {
         drawerState.bodyEl = bodyEl;
@@ -3055,7 +3232,7 @@
       '    <div style="display:flex;align-items:center;gap:8px;">' +
       '      <span class="mh-dot ' + st.dot + '"></span>' +
       '      <span style="font-weight:600;font-size:13px;">' + esc(st.label) + '</span>' +
-      '      <span class="mh-pill is-violet">' + esc(mcp.exposedProtocol || getExposedProtocolLabel(mcp.transport, mcp.bridgeMode)) + '</span>' +
+      '      <span class="mh-mcp-proto">' + esc(formatProtocolDisplay(mcp)) + '</span>' +
       '      ' + (mcp.pid ? '<span class="mh-pill">PID ' + esc(mcp.pid) + '</span>' : '') +
       '    </div>' +
       '    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
@@ -3597,6 +3774,13 @@
       var state = getStateSafe(ctx);
       var draft = ensureDraft(state);
 
+      // Workspace view switcher tabs
+      var wsTabBtn = e.target.closest('[data-workspace-tab]');
+      if (wsTabBtn) {
+        switchWorkspaceTab(wsTabBtn.getAttribute('data-workspace-tab'), container, ctx, false);
+        return;
+      }
+
       // Copy text buttons
       var copyBtn = e.target.closest('[data-copy-text]');
       if (copyBtn) {
@@ -3653,9 +3837,13 @@
           loadSampleEchoPackage(container, ctx);
           return;
         }
-        if (act === 'load-sample-and-scroll') {
+        if (act === 'load-sample-and-scroll' || act === 'load-sample-and-deploy') {
           loadSampleEchoPackage(container, ctx);
-          focusUploadSection();
+          switchWorkspaceTab('deploy', container, ctx, false);
+          return;
+        }
+        if (act === 'goto-deploy') {
+          switchWorkspaceTab('deploy', container, ctx, false);
           return;
         }
         if (act === 'fill-sample-json') {
@@ -3925,14 +4113,14 @@
         // Incrementally update status + entries without touching the textarea!
         var stSlot = container.querySelector('[data-slot="mcp-json-status"]');
         if (stSlot) {
-          if (draft.mcpJsonError) stSlot.innerHTML = '<span class="mh-pill is-rose">' + esc(draft.mcpJsonError) + '</span>';
-          else if (draft.mcpJsonEntries.length > 0) stSlot.innerHTML = '<span class="mh-pill is-emerald">解析成功 · 检测到 ' + draft.mcpJsonEntries.length + ' 个服务条目</span>';
-          else stSlot.innerHTML = '<span class="mh-pill">支持 Claude / Cursor / Antigravity mcp.json</span>';
+          if (draft.mcpJsonError) stSlot.innerHTML = '<span style="font-size:12px;color:var(--rose);">' + esc(draft.mcpJsonError) + '</span>';
+          else if (draft.mcpJsonEntries.length > 0) stSlot.innerHTML = '<span style="font-size:12px;color:var(--emerald);">解析成功 · 检测到 ' + draft.mcpJsonEntries.length + ' 个服务条目</span>';
+          else stSlot.innerHTML = '<span style="font-size:12px;color:var(--text-muted);">支持 Claude Desktop / Cursor / Antigravity 标准 mcp.json</span>';
         }
         var entSlot = container.querySelector('[data-slot="mcp-json-entries"]');
         if (entSlot) {
           entSlot.innerHTML = draft.mcpJsonEntries.length
-            ? '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;"><span style="font-size:11.5px;color:var(--text-secondary);">选择要部署的条目:</span>' +
+            ? '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;"><span style="font-size:12px;color:var(--text-secondary);">选择要部署的条目:</span>' +
               draft.mcpJsonEntries
                 .map(function (ent) {
                   var active = ent.key === draft.mcpJsonSelectedKey;
@@ -3952,7 +4140,7 @@
         var prevSlot = container.querySelector('[data-slot="pkg-cmd-preview"]');
         if (prevSlot) {
           var cmdTxt = draft.command ? '$ ' + draft.command + (draft.argsText ? ' ' + draft.argsText : '') : '$ 输入包名或仓库地址后自动推导启动命令';
-          prevSlot.innerHTML = '<span class="mh-endpoint-text" style="color:var(--accent);">' + esc(cmdTxt) + '</span><span class="mh-pill">' + esc(draft.pkgKind.toUpperCase()) + '</span>';
+          prevSlot.innerHTML = '<span class="mh-endpoint-text" style="color:var(--accent);">' + esc(cmdTxt) + '</span><span class="mh-mcp-proto">' + esc(draft.pkgKind.toUpperCase()) + '</span>';
         }
         renderGatewayPreview(container, state, ctx);
         renderUploadAdvanced(container, state);
@@ -4004,6 +4192,12 @@
 
       if (target.getAttribute('data-filter') === 'server') {
         pageState.filters.serverId = target.value;
+        renderRuntimeMatrix(container, state, ctx);
+        return;
+      }
+
+      if (target.getAttribute('data-filter') === 'status') {
+        pageState.filters.status = target.value;
         renderRuntimeMatrix(container, state, ctx);
       }
     }
@@ -4077,18 +4271,13 @@
     headerActions: function (ctx) {
       return [
         {
-          id: 'sync-remote-mcps',
-          label: '同步远端',
-          icon: 'sync',
-          variant: 'ghost',
-          onClick: function () { triggerSyncRemote(ctx); }
-        },
-        {
           id: 'quick-upload',
-          label: '快速上传 MCP',
-          icon: 'rocket_launch',
+          label: '上传 MCP',
+          icon: 'upload',
           variant: 'primary',
-          onClick: function () { focusUploadSection(); }
+          onClick: function () {
+            switchWorkspaceTab('deploy', pageState.mountedContainer, ctx || pageState.mountedCtx, true);
+          }
         }
       ];
     },
@@ -4102,9 +4291,11 @@
       var state = getStateSafe(ctx);
       var routeParams = (ctx && ctx.routeParams) || {};
       pageState.lastActiveServerId = state.activeServerId || '';
+      pageState.workspaceTab = routeParams.focusUpload ? 'deploy' : 'runtime';
       ensureDraft(state, routeParams);
 
       renderPageSkeleton(container);
+      syncWorkspaceTabDOM(container, ctx);
       syncIdentityInputs(container);
       renderKpiSlot(container, state);
       renderUploadPanels(container, ctx);
@@ -4117,10 +4308,12 @@
       if (routeParams.focusUpload || routeParams.inspectMcpId) {
         window.requestAnimationFrame(function () {
           if (routeParams.focusUpload) {
-            focusUploadSection();
-          }
-          if (routeParams.inspectMcpId && findMcp(getStateSafe(ctx), routeParams.inspectMcpId)) {
-            openMcpDrawer(ctx, routeParams.inspectMcpId, routeParams.drawerTab || 'inspector');
+            switchWorkspaceTab('deploy', container, ctx, true);
+          } else if (routeParams.inspectMcpId) {
+            switchWorkspaceTab('runtime', container, ctx, false);
+            if (findMcp(getStateSafe(ctx), routeParams.inspectMcpId)) {
+              openMcpDrawer(ctx, routeParams.inspectMcpId, routeParams.drawerTab || 'inspector');
+            }
           }
         });
       }
@@ -4147,6 +4340,7 @@
       }
 
       // Incrementally refresh reactive slots ONLY (never recreating active form inputs!)
+      renderWorkspaceStatus(container, state);
       renderKpiSlot(container, state);
       renderUploadServers(container, state);
       renderGatewayPreview(container, state, ctx);

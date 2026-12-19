@@ -691,7 +691,7 @@
               '<span class="wb-breadcrumb-sep">/</span>' +
               '<span class="wb-breadcrumb-current" id="wb-breadcrumb-current">MCP Relay</span>' +
             '</div>' +
-            '<div class="wb-topbar-divider"></div>' +
+            '<div class="wb-topbar-divider" id="wb-server-divider"></div>' +
             '<div class="wb-server-switcher" id="wb-server-switcher">' +
               '<button type="button" class="wb-server-trigger" id="wb-server-trigger" aria-haspopup="listbox" aria-expanded="false"></button>' +
               '<div class="wb-server-menu" id="wb-server-menu" role="listbox"></div>' +
@@ -701,13 +701,12 @@
             '<button type="button" class="wb-cmd-trigger" id="wb-cmd-trigger" title="打开命令面板 (Ctrl+K)">' +
               '<span class="wb-cmd-trigger-left">' +
                 '<span class="material-symbols-outlined" style="font-size:15px">search</span>' +
-                '<span class="wb-cmd-trigger-text">搜索节点、MCP 或命令…</span>' +
               '</span>' +
               '<span class="wb-kbd">Ctrl K</span>' +
             '</button>' +
             '<button type="button" class="wb-mode-pill" id="wb-mode-pill" title="点击切换 Mock 模拟 / Live 实连模式"></button>' +
             '<div class="wb-topbar-actions" id="wb-header-actions"></div>' +
-            '<button type="button" class="wb-btn wb-btn-icon wb-btn-sm" id="wb-console-top-btn" title="切换底部控制台 (Ctrl+`)">' +
+            '<button type="button" class="wb-btn wb-btn-icon wb-btn-sm" id="wb-console-top-btn" title="切换底部控制台 (Ctrl+`)" style="display:none">' +
               '<span class="material-symbols-outlined">terminal</span>' +
             '</button>' +
           '</div>' +
@@ -936,11 +935,16 @@
       els.breadcrumbCurrent.textContent = page ? page.title : 'MCP Relay';
     }
 
-    // Active Server Switcher
+    // Active Server Switcher (hidden cleanly when 0 servers exist to keep topbar serene)
+    var hasServers = Array.isArray(state.servers) && state.servers.length > 0;
+    var dividerEl = document.getElementById('wb-server-divider');
+    if (dividerEl) dividerEl.style.display = hasServers ? '' : 'none';
+    if (els.serverSwitcher) els.serverSwitcher.style.display = hasServers ? '' : 'none';
+
     var activeSrv = st.getActiveServer();
-    if (els.serverTrigger) {
+    if (els.serverTrigger && hasServers) {
       var tone = activeSrv ? serverStatusTone(activeSrv.agentState) : 'neutral';
-      var label = activeSrv ? (activeSrv.name + ' · ' + serverStatusText(activeSrv)) : '未配置服务器';
+      var label = activeSrv ? (activeSrv.name + ' · ' + serverStatusText(activeSrv)) : '选择节点';
       els.serverTrigger.innerHTML =
         '<span class="wb-dot wb-dot-' + tone + '"></span>' +
         '<span>' + escapeHtml(label) + '</span>' +
