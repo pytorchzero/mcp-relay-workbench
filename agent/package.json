@@ -1,0 +1,15 @@
+{
+  "name": "mcp-relay-agent",
+  "version": "1.2.0",
+  "description": "Zero-dependency remote MCP Relay Agent daemon and stdio-to-HTTP/SSE gateway",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "check": "node --check stdio-bridge.mjs && node --check server.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}

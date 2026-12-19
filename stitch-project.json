@@ -1,0 +1,43 @@
+{
+  "projectId": "12410702572149276851",
+  "projectName": "projects/12410702572149276851",
+  "projectTitle": "MCP Relay — Dark DevOps MCP Workbench",
+  "designSystemId": "assets/9033100178725677339",
+  "designSystemName": "MCP Relay Dark Workbench",
+  "stitchUrl": "https://stitch.withgoogle.com/projects/12410702572149276851",
+  "screens": [
+    {
+      "key": "mcp-hub",
+      "screenId": "e5ced2daab3744d5a62f8d7c2d1fa0ef",
+      "title": "MCP Relay — MCP 部署与状态工作台",
+      "deviceType": "DESKTOP",
+      "width": 2560,
+      "height": 2048,
+      "htmlFileResource": "projects/12410702572149276851/files/0ffc1ab689634edf854644d0c2df800d",
+      "screenshotFileResource": "projects/12410702572149276851/files/8fc7a700c8b14781ad6c7580d05a55f4",
+      "localHtml": "stitch-screens/mcp-hub.stitch.html"
+    },
+    {
+      "key": "servers",
+      "screenId": "bb02bb828ce04cc08b9e8373c81e4050",
+      "title": "MCP Relay — 服务器配置与节点初始化",
+      "deviceType": "DESKTOP",
+      "width": 2560,
+      "height": 2048,
+      "htmlFileResource": "projects/12410702572149276851/files/cdaf211aa6e54d48b27bfeca87579df2",
+      "screenshotFileResource": "projects/12410702572149276851/files/1f18d3c264ae444c914eef3e06651f64",
+      "localHtml": "stitch-screens/servers.stitch.html"
+    },
+    {
+      "key": "settings",
+      "screenId": "60088dba0b3446e596264bcb497bdb7a",
+      "title": "MCP Relay — 工作台设置与扩展",
+      "deviceType": "DESKTOP",
+      "width": 2560,
+      "height": 2048,
+      "htmlFileResource": "projects/12410702572149276851/files/8195f075c4e445788a082735b7a69a59",
+      "screenshotFileResource": "projects/12410702572149276851/files/d791059445db44cd81c4c5928d3b1ec3",
+      "localHtml": "stitch-screens/settings.stitch.html"
+    }
+  ]
+}

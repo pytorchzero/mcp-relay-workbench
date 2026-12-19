@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>MCP Relay — 工作台设置与扩展</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-container-lowest": "#000000",
+            "background": "#0c0e15",
+            "on-primary-fixed": "#004651",
+            "tertiary-dim": "#58e7ab",
+            "on-secondary-fixed-variant": "#6448b2",
+            "on-tertiary-fixed": "#00452d",
+            "primary": "#2fd9f4",
+            "outline": "#6f758c",
+            "secondary": "#a88cfb",
+            "primary-fixed": "#a2eeff",
+            "on-error": "#490106",
+            "tertiary-container": "#69f6b8",
+            "secondary-container": "#432390",
+            "surface-container-high": "#1a1f2f",
+            "on-background": "#dfe4ff",
+            "outline-variant": "#41475c",
+            "surface-bright": "#242b42",
+            "error-dim": "#bb5551",
+            "error": "#ee7d77",
+            "tertiary-fixed-dim": "#58e7ab",
+            "on-primary-container": "#41e3fe",
+            "surface-container": "#151926",
+            "surface-container-low": "#10131d",
+            "inverse-surface": "#faf8ff",
+            "on-tertiary-container": "#005a3c",
+            "on-surface": "#dfe4ff",
+            "on-primary-fixed-variant": "#006573",
+            "on-primary": "#004752",
+            "secondary-fixed": "#e8ddff",
+            "on-secondary": "#260069",
+            "inverse-primary": "#006977",
+            "secondary-fixed-dim": "#dbcdff",
+            "inverse-on-surface": "#53555d",
+            "on-secondary-fixed": "#472894",
+            "surface-container-highest": "#1f2538",
+            "on-surface-variant": "#a4aac3",
+            "secondary-dim": "#a88cfb",
+            "tertiary": "#9bffce",
+            "surface-variant": "#1f2538",
+            "on-secondary-container": "#c7b4ff",
+            "on-error-container": "#ff9993",
+            "primary-container": "#004e5a",
+            "primary-dim": "#00cbe6",
+            "on-tertiary": "#006443",
+            "primary-fixed-dim": "#5de6ff",
+            "on-tertiary-fixed-variant": "#006544",
+            "tertiary-fixed": "#69f6b8",
+            "surface-tint": "#2fd9f4",
+            "surface": "#0c0e15",
+            "surface-dim": "#0c0e15",
+            "error-container": "#7f2927"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": [
+              "Geist"
+            ],
+            "display": [
+              "Geist"
+            ],
+            "body": [
+              "Inter"
+            ],
+            "label": [
+              "JetBrains Mono"
+            ]
+          },
+          "fontSize": {}
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #41475c;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="bg-background text-on-surface antialiased selection:bg-primary/20 selection:text-primary overflow-hidden h-screen flex">
+<!-- SideNavBar -->
+<aside class="w-56 shrink-0 border-r border-outline-variant dark:border-outline-variant bg-surface-container-low dark:bg-surface-container-low h-screen">
+<div class="flex flex-col justify-between h-full px-3 py-4">
+<div class="space-y-5">
+<!-- Brand Header -->
+<div class="flex items-center gap-2.5 px-2">
+<div class="w-7 h-7 rounded-lg bg-primary-container border border-primary/40 flex items-center justify-center text-primary shrink-0">
+<span class="material-symbols-outlined text-primary">hub</span>
+</div>
+<div class="min-w-0">
+<div class="text-base font-headline font-bold tracking-tight text-on-surface dark:text-on-surface truncate">MCP Relay</div>
+<div class="text-[11px] font-label text-on-surface-variant truncate">prod-linux-01</div>
+</div>
+</div>
+<!-- Navigation Tabs -->
+<nav class="space-y-1">
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-variant dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">dashboard</span>
+<span>Overview</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-variant dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">dns</span>
+<span>MCP Servers</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-variant dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">cloud_upload</span>
+<span>Remote Hosts</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-variant dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">extension</span>
+<span>Extensions</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm bg-surface-container-high text-primary dark:text-primary font-medium border border-outline-variant/40 transition-colors duration-150" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">settings_suggest</span>
+<span>System</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-variant dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">receipt_long</span>
+<span>Audit Logs</span>
+</a>
+</nav>
+</div>
+<!-- Footer Status -->
+<div class="pt-3 border-t border-outline-variant/40">
+<div class="flex items-center justify-between px-2.5 py-2 rounded-lg bg-surface-container text-xs text-tertiary">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-tertiary-dim" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+<span class="font-medium">Cluster Healthy</span>
+</div>
+<span class="font-label text-[10px] text-on-surface-variant">99.98%</span>
+</div>
+</div>
+</div>
+</aside>
+<!-- Main Shell -->
+<div class="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
+<!-- TopNavBar -->
+<header class="shrink-0 border-b border-outline-variant dark:border-outline-variant bg-surface-container-low dark:bg-surface-container-low">
+<div class="flex items-center justify-between w-full px-4 h-12">
+<!-- Left: Breadcrumb & Nav Links -->
+<div class="flex items-center gap-6">
+<div class="flex items-center gap-2 text-xs font-body">
+<span class="text-on-surface-variant">系统</span>
+<span class="text-outline">/</span>
+<span class="text-on-surface font-medium">设置</span>
+</div>
+<div class="h-4 w-px bg-outline-variant/50 hidden md:block"></div>
+<nav class="hidden md:flex items-center gap-5 text-xs">
+<a class="text-primary dark:text-primary border-b-2 border-primary dark:border-primary pb-1 font-medium transition-colors duration-150" href="#">Workspace</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface transition-colors duration-150 pb-1" href="#">Remote Hosts</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface transition-colors duration-150 pb-1" href="#">Runtime</a>
+</nav>
+</div>
+<!-- Right: Adapter Status, Actions, Save Pill -->
+<div class="flex items-center gap-2.5">
+<!-- Mock/Live Adapter Indicator -->
+<div class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container border border-outline-variant/50 text-[11px] font-label text-on-surface-variant">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary-dim"></span>
+<span>Mock / Live</span>
+</div>
+<button class="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-variant border border-outline-variant/50 text-xs text-on-surface-variant hover:text-on-surface transition-colors duration-150" type="button">
+<span>Live Mode</span>
+</button>
+<button class="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-variant border border-outline-variant/50 text-xs text-on-surface transition-colors duration-150" type="button">
+<span>Deploy MCP</span>
+</button>
+<button class="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors duration-150" title="Terminal" type="button">
+<span class="material-symbols-outlined">terminal</span>
+</button>
+<button class="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors duration-150 relative" title="Notifications" type="button">
+<span class="material-symbols-outlined">notifications</span>
+<span class="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-primary"></span>
+</button>
+<button class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary text-on-primary text-xs font-medium hover:bg-primary-dim transition-colors duration-150" id="save-prefs-btn" type="button">
+<span class="material-symbols-outlined text-[15px]">check</span>
+<span>保存偏好</span>
+</button>
+</div>
+</div>
+</header>
+<!-- Main Content Canvas -->
+<main class="flex-1 overflow-y-auto bg-background p-6">
+<div class="max-w-5xl mx-auto">
+<!-- Page Title -->
+<div class="mb-6 flex items-end justify-between border-b border-outline-variant/40 pb-4">
+<div>
+<h1 class="text-xl font-headline font-bold tracking-tight text-on-surface">工作台设置与扩展</h1>
+<p class="text-xs text-on-surface-variant mt-1">配置暗黑主题、通信适配器模式、本地安全策略及可扩展子页面注册表。</p>
+</div>
+<span class="font-label text-[11px] text-on-surface-variant bg-surface-container px-2.5 py-1 rounded border border-outline-variant/40">v2.4.0-rc1</span>
+</div>
+<!-- 2-Column Settings Layout -->
+<div class="flex flex-col md:flex-row gap-6 items-start">
+<!-- Left Settings Category Menu (200px) -->
+<aside class="w-full md:w-[200px] shrink-0 space-y-1">
+<button class="cat-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium bg-surface-container text-primary border border-primary/40 transition-colors duration-150" data-cat="appearance">
+<span>外观 Appearance</span>
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+</button>
+<button class="cat-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" data-cat="general">
+<span>通用与连接 General</span>
+</button>
+<button class="cat-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" data-cat="deploy">
+<span>部署默认策略 Deploy</span>
+</button>
+<button class="cat-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" data-cat="security">
+<span>安全与数据管理 Security</span>
+</button>
+<button class="cat-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" data-cat="extensions">
+<span>子页面扩展注册表 Extensions</span>
+</button>
+</aside>
+<!-- Right Content Column: 4 Polished Dark Cards -->
+<div class="flex-1 min-w-0 space-y-5">
+<!-- Card 1: 外观与暗黑主题 -->
+<section class="bg-surface-container border border-outline-variant/50 rounded-lg p-5 space-y-5">
+<div class="flex items-center justify-between border-b border-outline-variant/40 pb-3">
+<div>
+<h2 class="text-sm font-headline font-semibold text-on-surface">外观与暗黑主题</h2>
+<p class="text-xs text-on-surface-variant mt-0.5">自定义工作台暗黑表面层级、强调色与界面密度</p>
+</div>
+<span class="font-label text-[11px] text-primary bg-primary-container/40 px-2 py-0.5 rounded border border-primary/30">Theme Engine</span>
+</div>
+<!-- 3 Dark Theme Variant Swatches -->
+<div class="space-y-2">
+<label class="block text-xs font-medium text-on-surface">暗黑主题变体</label>
+<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+<button class="theme-swatch text-left p-3 rounded-lg bg-surface-container-low border-2 border-primary transition-all" type="button">
+<div class="flex items-center justify-between mb-2">
+<span class="w-4 h-4 rounded-full bg-background border border-outline-variant"></span>
+<span class="material-symbols-outlined text-primary text-[16px]" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+</div>
+<div class="text-xs font-medium text-on-surface">Obsidian 深邃暗黑</div>
+<div class="text-[11px] font-label text-on-surface-variant mt-0.5">#0C0E15</div>
+</button>
+<button class="theme-swatch text-left p-3 rounded-lg bg-surface-container-low border border-outline-variant/50 hover:border-outline transition-all" type="button">
+<div class="flex items-center justify-between mb-2">
+<span class="w-4 h-4 rounded-full bg-surface-container-high border border-outline-variant"></span>
+</div>
+<div class="text-xs font-medium text-on-surface">Carbon 暗夜炭黑</div>
+<div class="text-[11px] font-label text-on-surface-variant mt-0.5">#151926</div>
+</button>
+<button class="theme-swatch text-left p-3 rounded-lg bg-surface-container-low border border-outline-variant/50 hover:border-outline transition-all" type="button">
+<div class="flex items-center justify-between mb-2">
+<span class="w-4 h-4 rounded-full bg-secondary-container border border-secondary/40"></span>
+</div>
+<div class="text-xs font-medium text-on-surface">Plum 微光紫黑</div>
+<div class="text-[11px] font-label text-on-surface-variant mt-0.5">#1A1528</div>
+</button>
+</div>
+</div>
+<!-- 5 Circular Accent Color Swatches -->
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+<div>
+<div class="text-xs font-medium text-on-surface">主强调色 (Accent Color)</div>
+<div class="text-[11px] text-on-surface-variant">用于激活状态指示、焦点边框与主要操作按钮</div>
+</div>
+<div class="flex items-center gap-3">
+<button class="accent-dot w-6 h-6 rounded-full bg-primary ring-2 ring-primary ring-offset-2 ring-offset-surface-container transition-transform" title="Cyan #22D3EE" type="button"></button>
+<button class="accent-dot w-6 h-6 rounded-full bg-primary-dim opacity-80 hover:opacity-100 transition-transform" title="Blue #3B82F6" type="button"></button>
+<button class="accent-dot w-6 h-6 rounded-full bg-error opacity-80 hover:opacity-100 transition-transform" title="Rose #D92672" type="button"></button>
+<button class="accent-dot w-6 h-6 rounded-full bg-tertiary-dim opacity-80 hover:opacity-100 transition-transform" title="Emerald #10B981" type="button"></button>
+<button class="accent-dot w-6 h-6 rounded-full bg-secondary opacity-80 hover:opacity-100 transition-transform" title="Amber #F59E0B" type="button"></button>
+</div>
+</div>
+<!-- UI Density Segmented Selector -->
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+<div>
+<div class="text-xs font-medium text-on-surface">界面密度 (UI Density)</div>
+<div class="text-[11px] text-on-surface-variant">调整表格行高、卡片内边距与列表紧凑度</div>
+</div>
+<div class="inline-flex p-0.5 rounded-lg bg-surface-container-low border border-outline-variant/50">
+<button class="density-btn px-3 py-1 rounded-md text-xs text-on-surface-variant hover:text-on-surface transition-colors" type="button">紧凑 Compact</button>
+<button class="density-btn px-3 py-1 rounded-md text-xs bg-surface-container-highest text-primary font-medium border border-outline-variant/40 transition-colors" type="button">标准 Comfortable</button>
+<button class="density-btn px-3 py-1 rounded-md text-xs text-on-surface-variant hover:text-on-surface transition-colors" type="button">宽松 Spacious</button>
+</div>
+</div>
+<!-- Monospace Font & Reduced Motion -->
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-outline-variant/30">
+<div>
+<label class="block text-xs font-medium text-on-surface mb-1.5">等宽字体 (Monospace Font)</label>
+<select class="w-full rounded-lg bg-surface-container-low border border-outline-variant/60 text-xs font-label text-on-surface px-3 py-2 focus:border-primary focus:ring-0">
+<option selected="">JetBrains Mono</option>
+<option>Fira Code</option>
+<option>Geist Mono</option>
+</select>
+</div>
+<div class="flex items-center justify-between bg-surface-container-low border border-outline-variant/40 rounded-lg px-3.5 py-2.5">
+<div>
+<div class="text-xs font-medium text-on-surface">减弱动态效果 (Reduced Motion)</div>
+<div class="text-[11px] text-on-surface-variant">禁用过渡动画与微交互</div>
+</div>
+<button aria-checked="false" class="toggle-switch relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border border-outline-variant bg-surface-container-highest transition-colors duration-150" role="switch" type="button">
+<span class="pointer-events-none inline-block h-3.5 w-3.5 translate-x-0.5 translate-y-0.5 rounded-full bg-on-surface-variant transition duration-150"></span>
+</button>
+</div>
+</div>
+</section>
+<!-- Card 2: 通用与通信模式 -->
+<section class="bg-surface-container border border-outline-variant/50 rounded-lg p-5 space-y-4">
+<div class="flex items-center justify-between border-b border-outline-variant/40 pb-3">
+<div>
+<h2 class="text-sm font-headline font-semibold text-on-surface">通用与通信模式</h2>
+<p class="text-xs text-on-surface-variant mt-0.5">控制远端 Agent 通信适配器、轮询频率与本地 MCP 目录</p>
+</div>
+<span class="font-label text-[11px] text-tertiary-dim bg-tertiary-container/10 px-2 py-0.5 rounded border border-tertiary-dim/30">Adapter: Mock</span>
+</div>
+<!-- Live Remote Agent vs Mock Demo Mode -->
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+<div>
+<div class="text-xs font-medium text-on-surface">通信适配器模式</div>
+<div class="text-[11px] text-on-surface-variant">切换真实 SSH/gRPC 远端代理或本地演示数据</div>
+</div>
+<div class="inline-flex p-0.5 rounded-lg bg-surface-container-low border border-outline-variant/50">
+<button class="mode-btn px-3 py-1 rounded-md text-xs text-on-surface-variant hover:text-on-surface transition-colors" type="button">Live Remote Agent</button>
+<button class="mode-btn px-3 py-1 rounded-md text-xs bg-surface-container-highest text-primary font-medium border border-outline-variant/40 transition-colors" type="button">Mock Demo Mode</button>
+</div>
+</div>
+<!-- Grid Inputs -->
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+<div>
+<label class="block text-xs font-medium text-on-surface mb-1.5">默认启动页 (Default Landing)</label>
+<select class="w-full rounded-lg bg-surface-container-low border border-outline-variant/60 text-xs text-on-surface px-3 py-2 focus:border-primary focus:ring-0">
+<option selected="">Overview 总览控制台</option>
+<option>MCP Servers 服务列表</option>
+<option>Remote Hosts 远端主机</option>
+</select>
+</div>
+<div>
+<label class="block text-xs font-medium text-on-surface mb-1.5">健康检查轮询间隔</label>
+<select class="w-full rounded-lg bg-surface-container-low border border-outline-variant/60 text-xs font-label text-on-surface px-3 py-2 focus:border-primary focus:ring-0">
+<option>10s</option>
+<option selected="">30s</option>
+<option>60s</option>
+<option>Manual</option>
+</select>
+</div>
+<div>
+<label class="block text-xs font-medium text-on-surface mb-1.5">请求超时时间 (Timeout)</label>
+<input class="w-full rounded-lg bg-surface-container-low border border-outline-variant/60 text-xs font-label text-on-surface px-3 py-2 focus:border-primary focus:ring-0" type="text" value="5000 ms"/>
+</div>
+<div>
+<label class="block text-xs font-medium text-on-surface mb-1.5">本地 MCP 目录路径</label>
+<input class="w-full rounded-lg bg-surface-container-low border border-outline-variant/60 text-xs font-label text-on-surface px-3 py-2 focus:border-primary focus:ring-0" type="text" value="~/.mcp-relay/servers"/>
+</div>
+</div>
+</section>
+<!-- Card 3: 数据备份与安全 -->
+<section class="bg-surface-container border border-outline-variant/50 rounded-lg p-5 space-y-4">
+<div class="border-b border-outline-variant/40 pb-3">
+<h2 class="text-sm font-headline font-semibold text-on-surface">数据备份与安全</h2>
+<p class="text-xs text-on-surface-variant mt-0.5">管理敏感凭证脱敏策略、工作台配置导入导出与演示环境重置</p>
+</div>
+<div class="flex items-center justify-between bg-surface-container-low border border-outline-variant/40 rounded-lg px-4 py-3">
+<div>
+<div class="text-xs font-medium text-on-surface">Secret Token 自动脱敏 (Auto-Mask)</div>
+<div class="text-[11px] text-on-surface-variant">在日志与环境变量面板中自动隐藏 API Key 与 SSH 私钥</div>
+</div>
+<button aria-checked="true" class="toggle-switch relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border border-primary/50 bg-primary/20 transition-colors duration-150" role="switch" type="button">
+<span class="pointer-events-none inline-block h-3.5 w-3.5 translate-x-4 translate-y-0.5 rounded-full bg-primary transition duration-150"></span>
+</button>
+</div>
+<div class="flex flex-wrap items-center gap-3 pt-1">
+<button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-variant border border-outline-variant/60 text-xs text-on-surface transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">download</span>
+<span>导出配置 JSON</span>
+</button>
+<button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-variant border border-outline-variant/60 text-xs text-on-surface transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">upload</span>
+<span>导入配置</span>
+</button>
+<button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-error-container/30 border border-error/40 text-xs text-error transition-colors ml-auto" type="button">
+<span class="material-symbols-outlined text-[16px]">restart_alt</span>
+<span>重置演示数据</span>
+</button>
+</div>
+</section>
+<!-- Card 4: 可扩展子页面架构 (Page Registry) -->
+<section class="bg-surface-container border border-outline-variant/50 rounded-lg p-5 space-y-4">
+<div class="flex items-center justify-between border-b border-outline-variant/40 pb-3">
+<div>
+<h2 class="text-sm font-headline font-semibold text-on-surface">可扩展子页面架构 (Page Registry)</h2>
+<p class="text-xs text-on-surface-variant mt-0.5">已注册的工作台模块及快捷键映射，支持通过插件模板动态挂载新子页面</p>
+</div>
+<span class="font-label text-[11px] text-secondary bg-secondary-container/40 px-2 py-0.5 rounded border border-secondary/30">3 Registered</span>
+</div>
+<!-- Registered Subpages List -->
+<div class="divide-y divide-outline-variant/30 border border-outline-variant/40 rounded-lg bg-surface-container-low">
+<div class="flex items-center justify-between px-3.5 py-2.5 text-xs">
+<div class="flex items-center gap-2.5">
+<span class="font-label text-primary">mcp-hub</span>
+<span class="text-on-surface-variant">工作台总览与实时拓扑</span>
+</div>
+<kbd class="font-label text-[11px] px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant/60 text-on-surface-variant">⌘1</kbd>
+</div>
+<div class="flex items-center justify-between px-3.5 py-2.5 text-xs">
+<div class="flex items-center gap-2.5">
+<span class="font-label text-primary">servers</span>
+<span class="text-on-surface-variant">MCP 服务实例与进程管理</span>
+</div>
+<kbd class="font-label text-[11px] px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant/60 text-on-surface-variant">⌘2</kbd>
+</div>
+<div class="flex items-center justify-between px-3.5 py-2.5 text-xs">
+<div class="flex items-center gap-2.5">
+<span class="font-label text-primary">settings</span>
+<span class="text-on-surface-variant">工作台设置与扩展注册表</span>
+</div>
+<kbd class="font-label text-[11px] px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant/60 text-on-surface-variant">⌘9</kbd>
+</div>
+</div>
+<!-- Code Snippet -->
+<div class="rounded-lg bg-surface-container-lowest border border-outline-variant/50 p-3.5 overflow-x-auto">
+<div class="flex items-center justify-between mb-2 text-[11px] font-label text-on-surface-variant">
+<span>plugin-template.ts</span>
+<span class="text-primary">TypeScript</span>
+</div>
+<pre class="font-label text-xs leading-relaxed text-on-surface"><code><span class="text-secondary">Workbench</span>.<span class="text-primary">registerPage</span>({
+  id: <span class="text-tertiary-dim">'custom-inspector'</span>,
+  title: <span class="text-tertiary-dim">'协议流量分析'</span>,
+  shortcut: <span class="text-tertiary-dim">'⌘4'</span>,
+  mount: (container) =&gt; <span class="text-secondary">import</span>(<span class="text-tertiary-dim">'./pages/inspector'</span>)
+});</code></pre>
+</div>
+</section>
+</div>
+</div>
+</div>
+</main>
+</div>
+<!-- Toast Notification -->
+<div class="fixed bottom-5 right-5 z-50 hidden items-center gap-2 px-3.5 py-2 rounded-lg bg-surface-container-high border border-primary/40 text-xs text-on-surface" id="toast">
+<span class="material-symbols-outlined text-primary text-[16px]" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+<span>偏好设置已保存</span>
+</div>
+<script>
+    // Toggle switches
+    document.querySelectorAll('.toggle-switch').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const isChecked = btn.getAttribute('aria-checked') === 'true';
+        btn.setAttribute('aria-checked', String(!isChecked));
+        const knob = btn.querySelector('span');
+        if (!isChecked) {
+          btn.classList.remove('border-outline-variant', 'bg-surface-container-highest');
+          btn.classList.add('border-primary/50', 'bg-primary/20');
+          knob.classList.remove('translate-x-0.5', 'bg-on-surface-variant');
+          knob.classList.add('translate-x-4', 'bg-primary');
+        } else {
+          btn.classList.add('border-outline-variant', 'bg-surface-container-highest');
+          btn.classList.remove('border-primary/50', 'bg-primary/20');
+          knob.classList.add('translate-x-0.5', 'bg-on-surface-variant');
+          knob.classList.remove('translate-x-4', 'bg-primary');
+        }
+      });
+    });
+
+    // Save preferences toast
+    const saveBtn = document.getElementById('save-prefs-btn');
+    const toast = document.getElementById('toast');
+    saveBtn.addEventListener('click', () => {
+      toast.classList.remove('hidden');
+      toast.classList.add('flex');
+      setTimeout(() => {
+        toast.classList.add('hidden');
+        toast.classList.remove('flex');
+      }, 2200);
+    });
+  </script>
+</body></html>

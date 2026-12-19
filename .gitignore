@@ -1,0 +1,17 @@
+# Runtime agent data, tokens & uploaded MCP instances
+agent/data/
+*.pid
+*.log
+
+# Dependencies & OS artifacts
+node_modules/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Secrets & local env
+.env
+.env.*
+*.pem
+*.key
+agent-config.json

@@ -1,0 +1,1031 @@
+(function (global) {
+  'use strict';
+
+  var DEFAULT_SETTINGS = {
+    // Appearance
+    themeVariant: 'obsidian',
+    accentColor: '#22D3EE',
+    density: 'comfortable',
+    monoFont: 'JetBrains Mono',
+    fontSize: 13.5,
+    sidebarCollapsed: false,
+    showSparklines: true,
+    reducedMotion: false,
+    // General & Transport
+    connectionMode: 'live',
+    sshBridgeUrl: 'http://127.0.0.1:17320',
+    defaultPage: 'mcp-hub',
+    language: 'zh-CN',
+    localMcpDir: '~/mcp-servers',
+    healthPollIntervalSec: 30,
+    requestTimeoutMs: 10000,
+    notifyOnDeploy: true,
+    notifyOnOffline: true,
+    // Deploy Defaults
+    defaultTransport: 'stdio',
+    defaultBridgeMode: 'auto-http',
+    defaultProcessManager: 'systemd',
+    autoCompressUpload: true,
+    autoRollbackOnFail: true,
+    ignorePatterns: '.git, node_modules, .venv, __pycache__, .DS_Store',
+    // Security
+    maskSecretsByDefault: true,
+    autoLockMinutes: 0
+  };
+
+  function isoAgo(minutesAgo) {
+    return new Date(Date.now() - minutesAgo * 60000).toISOString();
+  }
+
+  function createDefaultServers() {
+    return [
+      {
+        id: 'srv-prod-hk-01',
+        name: 'prod-hk-01',
+        env: 'PROD',
+        region: 'ap-east-1 (香港)',
+        description: '生产主网关节点，承载核心代码检索、文件系统与数据库只读 MCP',
+        isDefault: true,
+        host: '103.214.88.12',
+        sshPort: 22,
+        sshUser: 'root',
+        authType: 'key',
+        sshPrivateKey: '[DEMO_SSH_PRIVATE_KEY_PLACEHOLDER_PROD_HK_01]',
+        sshPassword: '',
+        sshPassphrase: '',
+        bastionEnabled: false,
+        bastionHost: '',
+        bastionPort: 22,
+        bastionUser: 'jump',
+        connectTimeoutMs: 8000,
+        gatewayProtocol: 'https',
+        gatewayPort: 8443,
+        token: 'mcpr_live_hk01_9f4a2e8c7b1d6034a5e2f910',
+        corsEnabled: true,
+        customHeaders: 'X-Relay-Cluster: prod-apac\nX-Region: ap-east-1',
+        deployRoot: '/opt/mcp-relay',
+        processManager: 'systemd',
+        nodePath: '/usr/local/bin/node',
+        pythonPath: '/usr/bin/python3',
+        uvPath: '/root/.local/bin/uv',
+        globalEnv: 'NODE_ENV=production\nLOG_LEVEL=info\nTZ=Asia/Shanghai',
+        agentState: 'ready',
+        agentVersion: '1.2.0',
+        bootstrapMethod: 'systemd',
+        latencyMs: 24,
+        runtimes: {
+          node: 'v22.11.0',
+          python3: '3.12.3',
+          uv: '0.5.14',
+          docker: '27.3.1',
+          bridge: 'ready'
+        },
+        diskFreeGb: 64.2,
+        lastCheckedAt: isoAgo(2),
+        lastDiagnostics: [
+          { id: 'tcp', label: 'TCP 网关可达性', status: 'pass', latencyMs: 12, detail: '103.214.88.12:8443 TLS open' },
+          { id: 'ssh', label: 'SSH 协议握手与指纹', status: 'pass', latencyMs: 24, detail: 'ED25519 SHA256:k9xP2...vQ4' },
+          { id: 'auth', label: 'Bearer Token 鉴权', status: 'pass', latencyMs: 4, detail: 'Gateway token verified' },
+          { id: 'runtime', label: '远端运行时探测', status: 'pass', latencyMs: 36, detail: 'Node v22.11 · Python 3.12 · uv 0.5' },
+          { id: 'daemon', label: 'MCP Relay Agent 就绪', status: 'pass', latencyMs: 5, detail: 'agent v1.2.0 · stdio-bridge active' }
+        ]
+      },
+      {
+        id: 'srv-gpu-lab-sg',
+        name: 'gpu-lab-sg',
+        env: 'STAGING',
+        region: 'ap-southeast-1 (新加坡)',
+        description: '预发与自动化节点，运行 GitHub、网页抓取与团队通知 MCP 服务',
+        isDefault: false,
+        host: '192.168.12.44',
+        sshPort: 2222,
+        sshUser: 'ubuntu',
+        authType: 'key',
+        sshPrivateKey: '[DEMO_SSH_PRIVATE_KEY_PLACEHOLDER_GPU_LAB_SG]',
+        sshPassword: '',
+        sshPassphrase: '',
+        bastionEnabled: true,
+        bastionHost: 'jump.sg-lab.internal',
+        bastionPort: 22,
+        bastionUser: 'ops',
+        connectTimeoutMs: 10000,
+        gatewayProtocol: 'https',
+        gatewayPort: 8443,
+        token: 'mcpr_live_sg02_4c8d1b7e9a3f5021c6e8d412',
+        corsEnabled: true,
+        customHeaders: 'X-Relay-Cluster: staging-sg',
+        deployRoot: '/srv/mcp-relay',
+        processManager: 'docker',
+        nodePath: '/usr/bin/node',
+        pythonPath: '/usr/bin/python3',
+        uvPath: '/home/ubuntu/.local/bin/uv',
+        globalEnv: 'NODE_ENV=staging\nLOG_LEVEL=debug',
+        agentState: 'ready',
+        agentVersion: '1.2.0',
+        bootstrapMethod: 'docker',
+        latencyMs: 48,
+        runtimes: {
+          node: 'v22.9.0',
+          python3: '3.12.2',
+          uv: '0.5.11',
+          docker: '27.3.1',
+          bridge: 'ready'
+        },
+        diskFreeGb: 182.6,
+        lastCheckedAt: isoAgo(5),
+        lastDiagnostics: [
+          { id: 'tcp', label: 'TCP 网关可达性', status: 'pass', latencyMs: 28, detail: '192.168.12.44:8443 TLS open' },
+          { id: 'ssh', label: 'SSH 协议握手与指纹', status: 'pass', latencyMs: 48, detail: 'Via bastion jump.sg-lab.internal' },
+          { id: 'auth', label: 'Bearer Token 鉴权', status: 'pass', latencyMs: 6, detail: 'Gateway token verified' },
+          { id: 'runtime', label: '远端运行时探测', status: 'pass', latencyMs: 41, detail: 'Node v22.9 · Python 3.12 · Docker 27.3' },
+          { id: 'daemon', label: 'MCP Relay Agent 就绪', status: 'pass', latencyMs: 7, detail: 'agent v1.2.0 (containerized)' }
+        ]
+      },
+      {
+        id: 'srv-dev-nas-local',
+        name: 'dev-nas-local',
+        env: 'DEV',
+        region: 'local-lan (局域网 NAS)',
+        description: '裸机开发节点，尚未安装 mcp-relay-agent，可用于体验一键初始化流程',
+        isDefault: false,
+        host: '10.0.4.18',
+        sshPort: 22,
+        sshUser: 'admin',
+        authType: 'password',
+        sshPrivateKey: '',
+        sshPassword: 'nas_dev_password_2026',
+        sshPassphrase: '',
+        bastionEnabled: false,
+        bastionHost: '',
+        bastionPort: 22,
+        bastionUser: 'jump',
+        connectTimeoutMs: 6000,
+        gatewayProtocol: 'http',
+        gatewayPort: 8443,
+        token: 'mcpr_dev_nas01_7e2a9c4b1f8d3065b2a4e871',
+        corsEnabled: true,
+        customHeaders: '',
+        deployRoot: '/opt/mcp-relay',
+        processManager: 'systemd',
+        nodePath: '/usr/bin/node',
+        pythonPath: '/usr/bin/python3',
+        uvPath: '/usr/local/bin/uv',
+        globalEnv: 'NODE_ENV=development\nLOG_LEVEL=debug',
+        agentState: 'bare',
+        agentVersion: '',
+        bootstrapMethod: 'systemd',
+        latencyMs: 12,
+        runtimes: {
+          node: 'v20.18.0',
+          python3: '3.11.9',
+          uv: null,
+          docker: '26.1.4',
+          bridge: 'not_installed'
+        },
+        diskFreeGb: 412.0,
+        lastCheckedAt: isoAgo(14),
+        lastDiagnostics: [
+          { id: 'tcp', label: 'TCP 主机可达性', status: 'pass', latencyMs: 4, detail: '10.0.4.18:22 SSH reachable' },
+          { id: 'ssh', label: 'SSH 协议握手与指纹', status: 'pass', latencyMs: 12, detail: 'ED25519 SHA256:m4T8...pL1' },
+          { id: 'auth', label: 'Bearer Token 鉴权', status: 'warn', latencyMs: 0, detail: 'Agent 网关 :8443 尚未监听' },
+          { id: 'runtime', label: '远端运行时探测', status: 'pass', latencyMs: 22, detail: 'Node v20.18 · Python 3.11 · Docker 26.1' },
+          { id: 'daemon', label: 'MCP Relay Agent 就绪', status: 'fail', latencyMs: 0, detail: '未检测到 mcp-relay-agent，请执行节点初始化' }
+        ]
+      },
+      {
+        id: 'srv-edge-us-west',
+        name: 'edge-us-west',
+        env: 'PROD',
+        region: 'us-west-2 (硅谷)',
+        description: '北美边缘灾备节点（当前维护离线中）',
+        isDefault: false,
+        host: '45.77.109.22',
+        sshPort: 22,
+        sshUser: 'deploy',
+        authType: 'agent',
+        sshPrivateKey: '',
+        sshPassword: '',
+        sshPassphrase: '',
+        bastionEnabled: false,
+        bastionHost: '',
+        bastionPort: 22,
+        bastionUser: 'jump',
+        connectTimeoutMs: 8000,
+        gatewayProtocol: 'https',
+        gatewayPort: 8443,
+        token: 'mcpr_live_usw2_1a6f3d9e2c4b8057e9d1c348',
+        corsEnabled: true,
+        customHeaders: 'X-Relay-Cluster: edge-us',
+        deployRoot: '/opt/mcp-relay',
+        processManager: 'systemd',
+        nodePath: '/usr/local/bin/node',
+        pythonPath: '/usr/bin/python3',
+        uvPath: '/home/deploy/.local/bin/uv',
+        globalEnv: 'NODE_ENV=production',
+        agentState: 'offline',
+        agentVersion: '1.1.8',
+        bootstrapMethod: 'systemd',
+        latencyMs: null,
+        runtimes: {
+          node: 'v22.8.0',
+          python3: '3.12.1',
+          uv: '0.4.30',
+          docker: null,
+          bridge: 'offline'
+        },
+        diskFreeGb: 28.4,
+        lastCheckedAt: isoAgo(38),
+        lastDiagnostics: [
+          { id: 'tcp', label: 'TCP 网关可达性', status: 'fail', latencyMs: 8000, detail: 'ETIMEDOUT 45.77.109.22:8443 无响应' },
+          { id: 'ssh', label: 'SSH 协议握手与指纹', status: 'fail', latencyMs: 0, detail: '跳过：主机不可达' },
+          { id: 'auth', label: 'Bearer Token 鉴权', status: 'fail', latencyMs: 0, detail: '跳过：网关离线' },
+          { id: 'runtime', label: '远端运行时探测', status: 'fail', latencyMs: 0, detail: '跳过：无法建立连接' },
+          { id: 'daemon', label: 'MCP Relay Agent 就绪', status: 'fail', latencyMs: 0, detail: '心跳超时超过 35 分钟' }
+        ]
+      }
+    ];
+  }
+
+  function createDefaultMcps() {
+    return [
+      {
+        id: 'mcp-filesystem-hk01',
+        slug: 'filesystem',
+        name: 'filesystem-mcp',
+        version: '1.4.2',
+        description: '安全沙箱文件系统读写、目录树检索与正则搜索服务',
+        serverId: 'srv-prod-hk-01',
+        status: 'running',
+        sourceType: 'archive',
+        sourceLabel: 'filesystem-mcp-v1.4.2.zip',
+        transport: 'stdio',
+        bridgeMode: 'auto-http',
+        exposedProtocol: 'stdio->HTTP',
+        endpointUrl: 'https://103.214.88.12:8443/mcp/filesystem',
+        command: 'node',
+        args: ['dist/index.js', '/data/workspace'],
+        env: { ALLOWED_ROOT: '/data/workspace', LOG_LEVEL: 'info', MAX_FILE_MB: '10' },
+        processManager: 'systemd',
+        autoRestart: true,
+        pid: 18422,
+        toolsCount: 8,
+        resourcesCount: 3,
+        promptsCount: 2,
+        tools: [
+          {
+            name: 'read_file',
+            description: '读取允许沙箱内的指定文件文本内容',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                path: { type: 'string', description: '相对于 workspace 或沙箱内的绝对路径' },
+                encoding: { type: 'string', default: 'utf8' }
+              },
+              required: ['path']
+            }
+          },
+          {
+            name: 'write_file',
+            description: '向沙箱内写入或覆盖文件内容',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                path: { type: 'string', description: '目标文件路径' },
+                content: { type: 'string', description: '文件内容' }
+              },
+              required: ['path', 'content']
+            }
+          },
+          {
+            name: 'list_directory',
+            description: '列出目录下的文件与子目录详情',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                path: { type: 'string', default: '/data/workspace' }
+              },
+              required: ['path']
+            }
+          },
+          {
+            name: 'search_files',
+            description: '按文件名通配符递归搜索目录',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                path: { type: 'string', default: '/data/workspace' },
+                pattern: { type: 'string', description: '匹配模式，如 *.ts' }
+              },
+              required: ['path', 'pattern']
+            }
+          },
+          {
+            name: 'get_file_info',
+            description: '获取文件大小、权限、修改时间等元数据',
+            inputSchema: {
+              type: 'object',
+              properties: { path: { type: 'string' } },
+              required: ['path']
+            }
+          },
+          {
+            name: 'directory_tree',
+            description: '返回 JSON 格式的递归目录树',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                path: { type: 'string', default: '/data/workspace' },
+                maxDepth: { type: 'number', default: 3 }
+              },
+              required: ['path']
+            }
+          },
+          {
+            name: 'create_directory',
+            description: '递归创建新目录',
+            inputSchema: {
+              type: 'object',
+              properties: { path: { type: 'string' } },
+              required: ['path']
+            }
+          },
+          {
+            name: 'move_file',
+            description: '重命名或移动文件与目录',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                source: { type: 'string' },
+                destination: { type: 'string' }
+              },
+              required: ['source', 'destination']
+            }
+          }
+        ],
+        resources: [
+          { uri: 'file:///data/workspace', name: 'Workspace Root' },
+          { uri: 'file:///data/workspace/README.md', name: 'Project README' },
+          { uri: 'file:///data/workspace/.mcp-policy.json', name: 'Sandbox ACL Policy' }
+        ],
+        prompts: [
+          { name: 'summarize_dir', description: '快速生成目录结构与关键模块摘要' },
+          { name: 'audit_config_files', description: '扫描工作区配置文件中的潜在敏感项' }
+        ],
+        cpuPct: 4.2,
+        memoryMb: 48,
+        uptimeSec: 184200,
+        requests24h: 3420,
+        p95LatencyMs: 28,
+        sparkline: [22, 25, 29, 24, 31, 27, 26, 30, 28, 25, 29, 28],
+        deployedAt: isoAgo(2880),
+        lastError: null,
+        logs: [
+          { ts: '14:18:02', level: 'INFO', source: 'systemd', message: 'Started mcp-relay@filesystem.service (PID 18422)' },
+          { ts: '14:18:03', level: 'INFO', source: 'bridge', message: 'StdioMcpBridge attached -> POST /mcp/filesystem (Streamable HTTP)' },
+          { ts: '14:21:04', level: 'INFO', source: 'rpc', message: 'tools/call read_file path="/data/workspace/package.json" -> 200 OK (19ms)' },
+          { ts: '14:22:18', level: 'INFO', source: 'rpc', message: 'tools/list -> 8 tools served to client session sess_9a2f' }
+        ]
+      },
+      {
+        id: 'mcp-postgres-hk01',
+        slug: 'postgres',
+        name: 'postgres-mcp',
+        version: '2.1.0',
+        description: '生产只读副本 PostgreSQL 结构检查、SQL 执行计划与指标查询',
+        serverId: 'srv-prod-hk-01',
+        status: 'running',
+        sourceType: 'package',
+        sourceLabel: '@modelcontextprotocol/server-postgres@2.1.0',
+        transport: 'streamable-http',
+        bridgeMode: 'passthrough',
+        exposedProtocol: 'Streamable HTTP',
+        endpointUrl: 'https://103.214.88.12:8443/mcp/postgres',
+        command: 'node',
+        args: ['bin/server.js', '--readonly', '--port', '9102'],
+        env: { PG_DATABASE_URL: 'postgresql://readonly:****@10.0.1.50:5432/analytics', STATEMENT_TIMEOUT_MS: '5000' },
+        processManager: 'systemd',
+        autoRestart: true,
+        pid: 19011,
+        toolsCount: 6,
+        resourcesCount: 4,
+        promptsCount: 2,
+        tools: [
+          {
+            name: 'query_readonly',
+            description: '在只读事务中执行 SELECT 查询并返回行集',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                sql: { type: 'string', description: '只读 SQL 查询语句' },
+                limit: { type: 'number', default: 50 }
+              },
+              required: ['sql']
+            }
+          },
+          {
+            name: 'describe_table',
+            description: '查看表字段定义、主键、索引与约束',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                schema: { type: 'string', default: 'public' },
+                table: { type: 'string', description: '目标表名' }
+              },
+              required: ['table']
+            }
+          },
+          {
+            name: 'list_schemas',
+            description: '列出当前数据库所有非系统 Schema',
+            inputSchema: { type: 'object', properties: {} }
+          },
+          {
+            name: 'explain_query',
+            description: '执行 EXPLAIN (FORMAT JSON) 分析 SQL 性能瓶颈',
+            inputSchema: {
+              type: 'object',
+              properties: { sql: { type: 'string' } },
+              required: ['sql']
+            }
+          },
+          {
+            name: 'index_stats',
+            description: '检查索引命中率与未使用的冗余索引',
+            inputSchema: {
+              type: 'object',
+              properties: { schema: { type: 'string', default: 'public' } }
+            }
+          },
+          {
+            name: 'table_row_counts',
+            description: '获取各业务表的估算行数与磁盘占用',
+            inputSchema: {
+              type: 'object',
+              properties: { schema: { type: 'string', default: 'public' } }
+            }
+          }
+        ],
+        resources: [
+          { uri: 'postgres://analytics/public/orders/schema', name: 'public.orders Schema' },
+          { uri: 'postgres://analytics/public/users/schema', name: 'public.users Schema' },
+          { uri: 'postgres://analytics/public/deployments/schema', name: 'public.deployments Schema' },
+          { uri: 'postgres://analytics/pg_stat_activity', name: 'Active Connections View' }
+        ],
+        prompts: [
+          { name: 'slow_query_diagnosis', description: '结合 EXPLAIN 与索引统计诊断慢查询' },
+          { name: 'schema_erd_summary', description: '生成核心业务表外键关系摘要' }
+        ],
+        cpuPct: 11.8,
+        memoryMb: 124,
+        uptimeSec: 412800,
+        requests24h: 5180,
+        p95LatencyMs: 36,
+        sparkline: [32, 34, 39, 35, 42, 38, 34, 37, 36, 33, 38, 36],
+        deployedAt: isoAgo(6900),
+        lastError: null,
+        logs: [
+          { ts: '14:15:40', level: 'INFO', source: 'upstream', message: 'Connection pool warm: 4/12 active readonly connections' },
+          { ts: '14:20:11', level: 'INFO', source: 'rpc', message: 'tools/call query_readonly rows=24 duration=31ms' },
+          { ts: '14:22:05', level: 'INFO', source: 'gateway', message: 'Reverse proxy healthy -> http://127.0.0.1:9102' }
+        ]
+      },
+      {
+        id: 'mcp-github-sg',
+        slug: 'github',
+        name: 'github-mcp',
+        version: '0.9.4',
+        description: 'GitHub 仓库代码检索、PR 评审、Issue 管理与 Actions 状态查询',
+        serverId: 'srv-gpu-lab-sg',
+        status: 'running',
+        sourceType: 'mcp-json',
+        sourceLabel: 'mcp.json (github-server)',
+        transport: 'sse',
+        bridgeMode: 'passthrough',
+        exposedProtocol: 'SSE',
+        endpointUrl: 'https://192.168.12.44:8443/mcp/github',
+        command: 'npx',
+        args: ['-y', '@modelcontextprotocol/server-github', '--sse', '--port', '9105'],
+        env: { GITHUB_PERSONAL_ACCESS_TOKEN: 'demo_github_token_placeholder', GITHUB_API_TIMEOUT: '15000' },
+        processManager: 'docker',
+        autoRestart: true,
+        pid: 4412,
+        toolsCount: 8,
+        resourcesCount: 3,
+        promptsCount: 2,
+        tools: [
+          {
+            name: 'list_pull_requests',
+            description: '按状态与分支列出指定仓库的 Pull Requests',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                owner: { type: 'string' },
+                repo: { type: 'string' },
+                state: { type: 'string', enum: ['open', 'closed', 'all'], default: 'open' }
+              },
+              required: ['owner', 'repo']
+            }
+          },
+          {
+            name: 'get_file_contents',
+            description: '获取仓库指定分支或 Commit 的文件内容',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                owner: { type: 'string' },
+                repo: { type: 'string' },
+                path: { type: 'string' },
+                ref: { type: 'string', default: 'main' }
+              },
+              required: ['owner', 'repo', 'path']
+            }
+          },
+          {
+            name: 'create_issue',
+            description: '在目标仓库创建新 Issue 并打标签',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                owner: { type: 'string' },
+                repo: { type: 'string' },
+                title: { type: 'string' },
+                body: { type: 'string' }
+              },
+              required: ['owner', 'repo', 'title']
+            }
+          },
+          {
+            name: 'search_code',
+            description: '跨仓库搜索代码片段与符号定义',
+            inputSchema: {
+              type: 'object',
+              properties: { query: { type: 'string' } },
+              required: ['query']
+            }
+          },
+          {
+            name: 'get_commit_diff',
+            description: '获取单个 Commit 的变更补丁与统计',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                owner: { type: 'string' },
+                repo: { type: 'string' },
+                sha: { type: 'string' }
+              },
+              required: ['owner', 'repo', 'sha']
+            }
+          },
+          {
+            name: 'list_workflow_runs',
+            description: '查询 GitHub Actions CI 工作流执行历史',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                owner: { type: 'string' },
+                repo: { type: 'string' },
+                limit: { type: 'number', default: 10 }
+              },
+              required: ['owner', 'repo']
+            }
+          },
+          {
+            name: 'create_pr_comment',
+            description: '向指定 PR 提交行级或总览审查评论',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                owner: { type: 'string' },
+                repo: { type: 'string' },
+                pullNumber: { type: 'number' },
+                body: { type: 'string' }
+              },
+              required: ['owner', 'repo', 'pullNumber', 'body']
+            }
+          },
+          {
+            name: 'list_branches',
+            description: '列出仓库分支及保护规则状态',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                owner: { type: 'string' },
+                repo: { type: 'string' }
+              },
+              required: ['owner', 'repo']
+            }
+          }
+        ],
+        resources: [
+          { uri: 'github://org/mcp-relay/pulls', name: 'Open Pull Requests Feed' },
+          { uri: 'github://org/mcp-relay/releases/latest', name: 'Latest Release Notes' },
+          { uri: 'github://org/mcp-relay/actions', name: 'CI Pipeline Status' }
+        ],
+        prompts: [
+          { name: 'review_pr_security', description: '对 PR Diff 执行安全与权限边界审查' },
+          { name: 'draft_release_changelog', description: '基于合并 PR 自动整理版本发布说明' }
+        ],
+        cpuPct: 8.5,
+        memoryMb: 86,
+        uptimeSec: 126500,
+        requests24h: 2890,
+        p95LatencyMs: 62,
+        sparkline: [55, 61, 68, 59, 64, 71, 60, 58, 66, 63, 61, 62],
+        deployedAt: isoAgo(2110),
+        lastError: null,
+        logs: [
+          { ts: '14:16:12', level: 'INFO', source: 'sse', message: 'SSE stream client connected (sessionId=gh_81cd)' },
+          { ts: '14:19:44', level: 'INFO', source: 'rpc', message: 'tools/call list_pull_requests repo="mcp-relay" -> 4 open PRs (58ms)' },
+          { ts: '14:21:50', level: 'INFO', source: 'rate', message: 'GitHub API quota remaining: 4,812 / 5,000' }
+        ]
+      },
+      {
+        id: 'mcp-fetch-sg',
+        slug: 'fetch',
+        name: 'fetch-mcp',
+        version: '1.2.1',
+        description: '轻量 Python uvx 网页正文提取、Markdown 清洗与外链解析服务',
+        serverId: 'srv-gpu-lab-sg',
+        status: 'running',
+        sourceType: 'files',
+        sourceLabel: 'fetch-mcp/ (4 files)',
+        transport: 'stdio',
+        bridgeMode: 'auto-http',
+        exposedProtocol: 'stdio->HTTP',
+        endpointUrl: 'https://192.168.12.44:8443/mcp/fetch',
+        command: 'uvx',
+        args: ['mcp-server-fetch', '--user-agent', 'MCPRelayBot/1.2'],
+        env: { HTTP_TIMEOUT_SEC: '15', ROBOTS_RESPECT: 'true' },
+        processManager: 'docker',
+        autoRestart: true,
+        pid: 4588,
+        toolsCount: 3,
+        resourcesCount: 1,
+        promptsCount: 1,
+        tools: [
+          {
+            name: 'fetch_url',
+            description: '抓取目标 URL 并转换为结构化 Markdown 内容',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                url: { type: 'string', description: '目标 HTTP(S) 链接' },
+                maxLength: { type: 'number', default: 12000 }
+              },
+              required: ['url']
+            }
+          },
+          {
+            name: 'fetch_markdown',
+            description: '提取文档站主内容区并移除导航与脚本噪音',
+            inputSchema: {
+              type: 'object',
+              properties: { url: { type: 'string' } },
+              required: ['url']
+            }
+          },
+          {
+            name: 'extract_links',
+            description: '解析页面中的全部站内与外部链接清单',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                url: { type: 'string' },
+                sameOriginOnly: { type: 'boolean', default: true }
+              },
+              required: ['url']
+            }
+          }
+        ],
+        resources: [
+          { uri: 'fetch://cache/recent', name: 'Recent Fetched Pages Cache' }
+        ],
+        prompts: [
+          { name: 'extract_api_spec', description: '从技术文档 URL 中提取接口参数表' }
+        ],
+        cpuPct: 3.1,
+        memoryMb: 42,
+        uptimeSec: 94200,
+        requests24h: 1940,
+        p95LatencyMs: 44,
+        sparkline: [40, 42, 48, 41, 45, 43, 39, 46, 44, 42, 45, 44],
+        deployedAt: isoAgo(1570),
+        lastError: null,
+        logs: [
+          { ts: '14:17:29', level: 'INFO', source: 'bridge', message: 'stdio-to-HTTP bridge active at /mcp/fetch' },
+          { ts: '14:21:33', level: 'INFO', source: 'rpc', message: 'tools/call fetch_url status=200 bytes=18420 (42ms)' }
+        ]
+      },
+      {
+        id: 'mcp-brave-search-hk01',
+        slug: 'brave-search',
+        name: 'brave-search-mcp',
+        version: '1.0.8',
+        description: '实时互联网检索与本地商户查询服务（当前上游触发限流告警）',
+        serverId: 'srv-prod-hk-01',
+        status: 'degraded',
+        sourceType: 'package',
+        sourceLabel: '@modelcontextprotocol/server-brave-search@1.0.8',
+        transport: 'streamable-http',
+        bridgeMode: 'passthrough',
+        exposedProtocol: 'Streamable HTTP',
+        endpointUrl: 'https://103.214.88.12:8443/mcp/brave-search',
+        command: 'node',
+        args: ['dist/http.js', '--port', '9108'],
+        env: { BRAVE_API_KEY: 'BSA_live_masked_88241', RATE_LIMIT_QPS: '1' },
+        processManager: 'systemd',
+        autoRestart: true,
+        pid: 19304,
+        toolsCount: 2,
+        resourcesCount: 0,
+        promptsCount: 1,
+        tools: [
+          {
+            name: 'brave_web_search',
+            description: '执行实时网页搜索并返回摘要与来源链接',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                query: { type: 'string', description: '搜索关键词' },
+                count: { type: 'number', default: 5 }
+              },
+              required: ['query']
+            }
+          },
+          {
+            name: 'brave_local_search',
+            description: '检索本地地点、评分与营业时间信息',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                query: { type: 'string' },
+                count: { type: 'number', default: 5 }
+              },
+              required: ['query']
+            }
+          }
+        ],
+        resources: [],
+        prompts: [
+          { name: 'deep_web_brief', description: '汇总多条搜索结果生成带引用的简报' }
+        ],
+        cpuPct: 6.4,
+        memoryMb: 58,
+        uptimeSec: 32100,
+        requests24h: 980,
+        p95LatencyMs: 184,
+        sparkline: [48, 52, 65, 92, 134, 168, 195, 178, 188, 172, 190, 184],
+        deployedAt: isoAgo(535),
+        lastError: 'Upstream Brave API returned HTTP 429 rate-limit burst; retry backoff active',
+        logs: [
+          { ts: '14:19:02', level: 'WARN', source: 'upstream', message: 'Brave Search API 429 Too Many Requests — applying 1200ms exponential backoff' },
+          { ts: '14:21:14', level: 'WARN', source: 'health', message: 'P95 latency elevated to 184ms (threshold 120ms), status marked degraded' }
+        ]
+      },
+      {
+        id: 'mcp-slack-sg',
+        slug: 'slack',
+        name: 'slack-mcp',
+        version: '1.3.0',
+        description: 'Slack 频道消息检索、线程回复与发布告警推送服务（已手动停止）',
+        serverId: 'srv-gpu-lab-sg',
+        status: 'stopped',
+        sourceType: 'archive',
+        sourceLabel: 'slack-mcp-1.3.0.tar.gz',
+        transport: 'stdio',
+        bridgeMode: 'auto-sse',
+        exposedProtocol: 'stdio->SSE',
+        endpointUrl: 'https://192.168.12.44:8443/mcp/slack',
+        command: 'node',
+        args: ['build/index.js'],
+        env: { SLACK_BOT_TOKEN: 'demo_slack_token_placeholder', SLACK_TEAM_ID: 'T04MCPR99' },
+        processManager: 'docker',
+        autoRestart: false,
+        pid: null,
+        toolsCount: 5,
+        resourcesCount: 2,
+        promptsCount: 1,
+        tools: [
+          {
+            name: 'list_channels',
+            description: '列出机器人有权限访问的 Slack 公共与私有频道',
+            inputSchema: {
+              type: 'object',
+              properties: { limit: { type: 'number', default: 20 } }
+            }
+          },
+          {
+            name: 'post_message',
+            description: '向指定频道发送告警或状态通知消息',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                channel: { type: 'string', description: '频道 ID，如 C01DEPLOY' },
+                text: { type: 'string', description: '消息正文' }
+              },
+              required: ['channel', 'text']
+            }
+          },
+          {
+            name: 'reply_thread',
+            description: '在指定消息时间戳线程下追加回复',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                channel: { type: 'string' },
+                thread_ts: { type: 'string' },
+                text: { type: 'string' }
+              },
+              required: ['channel', 'thread_ts', 'text']
+            }
+          },
+          {
+            name: 'get_channel_history',
+            description: '读取频道最近的对话记录',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                channel: { type: 'string' },
+                limit: { type: 'number', default: 15 }
+              },
+              required: ['channel']
+            }
+          },
+          {
+            name: 'search_messages',
+            description: '按关键词搜索工作区历史消息',
+            inputSchema: {
+              type: 'object',
+              properties: { query: { type: 'string' } },
+              required: ['query']
+            }
+          }
+        ],
+        resources: [
+          { uri: 'slack://workspace/channels', name: 'Workspace Channel Directory' },
+          { uri: 'slack://workspace/oncall', name: 'On-call Schedule Feed' }
+        ],
+        prompts: [
+          { name: 'incident_postmortem', description: '根据频道事故讨论整理复盘时间线' }
+        ],
+        cpuPct: 0,
+        memoryMb: 0,
+        uptimeSec: 0,
+        requests24h: 410,
+        p95LatencyMs: 0,
+        sparkline: [28, 31, 26, 24, 29, 0, 0, 0, 0, 0, 0, 0],
+        deployedAt: isoAgo(4320),
+        lastError: null,
+        logs: [
+          { ts: '13:45:10', level: 'INFO', source: 'supervisor', message: 'Received stop signal from workbench operator' },
+          { ts: '13:45:11', level: 'INFO', source: 'bridge', message: 'Closed SSE route /mcp/slack/sse gracefully (exit code 0)' }
+        ]
+      }
+    ];
+  }
+
+  function createDefaultConsole() {
+    return {
+      activeTab: 'logs',
+      collapsed: false,
+      logs: [
+        {
+          id: 'log-1',
+          ts: '14:21:04',
+          level: 'INFO',
+          server: 'prod-hk-01',
+          source: 'agent',
+          message: 'Agent v1.2.0 heartbeat ACK (24ms) · 3 MCP services registered'
+        },
+        {
+          id: 'log-2',
+          ts: '14:21:18',
+          level: 'SUCCESS',
+          server: 'prod-hk-01',
+          source: 'bridge',
+          message: 'filesystem-mcp stdio->HTTP bridge verified at https://103.214.88.12:8443/mcp/filesystem (8 tools)'
+        },
+        {
+          id: 'log-3',
+          ts: '14:21:33',
+          level: 'INFO',
+          server: 'gpu-lab-sg',
+          source: 'gateway',
+          message: 'github-mcp SSE stream healthy · 2 active sessions · 48ms RTT'
+        },
+        {
+          id: 'log-4',
+          ts: '14:21:49',
+          level: 'WARN',
+          server: 'prod-hk-01',
+          source: 'health',
+          message: 'brave-search-mcp P95 latency 184ms (degraded: upstream 429 rate-limit backoff)'
+        },
+        {
+          id: 'log-5',
+          ts: '14:22:06',
+          level: 'WARN',
+          server: 'dev-nas-local',
+          source: 'bootstrap',
+          message: '节点 10.0.4.18 处于裸机未初始化状态 (bare)，可在服务器配置页执行一键安装 Agent'
+        }
+      ],
+      transfers: [
+        {
+          id: 'tx-init-1',
+          name: 'filesystem-mcp-v1.4.2.zip',
+          serverName: 'prod-hk-01',
+          progress: 100,
+          speed: '8.4 MB/s',
+          status: 'done',
+          startedAt: isoAgo(18)
+        },
+        {
+          id: 'tx-init-2',
+          name: 'fetch-mcp/ (4 files)',
+          serverName: 'gpu-lab-sg',
+          progress: 100,
+          speed: '3.2 MB/s',
+          status: 'done',
+          startedAt: isoAgo(42)
+        }
+      ],
+      diagnostics: [
+        {
+          id: 'diag-1',
+          ts: '14:20:01',
+          level: 'SUCCESS',
+          server: 'prod-hk-01',
+          source: 'probe',
+          message: '5/5 检查通过 · TCP 12ms · SSH ED25519 · Token OK · Node v22.11 / uv 0.5.14'
+        },
+        {
+          id: 'diag-2',
+          ts: '14:20:14',
+          level: 'SUCCESS',
+          server: 'gpu-lab-sg',
+          source: 'probe',
+          message: '5/5 检查通过 · Bastion jump.sg-lab.internal -> 192.168.12.44:8443 (48ms)'
+        },
+        {
+          id: 'diag-3',
+          ts: '14:20:22',
+          level: 'WARN',
+          server: 'dev-nas-local',
+          source: 'probe',
+          message: 'SSH 可达 (12ms)，但网关端口 :8443 未监听 — 等待初始化 mcp-relay-agent'
+        },
+        {
+          id: 'diag-4',
+          ts: '14:20:30',
+          level: 'ERROR',
+          server: 'edge-us-west',
+          source: 'probe',
+          message: 'TCP 连接超时: 45.77.109.22:8443 (ETIMEDOUT 8000ms)'
+        }
+      ]
+    };
+  }
+
+  function createEmptyState() {
+    var settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+    settings.connectionMode = 'live';
+    return {
+      version: 2,
+      activeServerId: null,
+      servers: [],
+      mcps: [],
+      console: {
+        activeTab: 'logs',
+        collapsed: true,
+        logs: [],
+        transfers: [],
+        diagnostics: []
+      },
+      settings: settings
+    };
+  }
+
+  function createDemoState() {
+    var settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+    settings.connectionMode = 'mock';
+    return {
+      version: 2,
+      activeServerId: 'srv-prod-hk-01',
+      servers: createDefaultServers(),
+      mcps: createDefaultMcps(),
+      console: createDefaultConsole(),
+      settings: settings
+    };
+  }
+
+  global.MCPRelayMockData = {
+    DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+    createDefaultServers: createDefaultServers,
+    createDefaultMcps: createDefaultMcps,
+    createDefaultConsole: createDefaultConsole,
+    createEmptyState: createEmptyState,
+    createDemoState: createDemoState,
+    createDefaultState: createDemoState
+  };
+})(window);

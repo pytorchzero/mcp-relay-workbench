@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>MCP Relay — 服务器配置与节点初始化</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-primary-fixed-variant": "#006573",
+            "on-primary-container": "#41e3fe",
+            "tertiary-fixed-dim": "#58e7ab",
+            "surface-container": "#151926",
+            "primary-dim": "#00cbe6",
+            "surface-tint": "#2fd9f4",
+            "surface-container-high": "#1a1f2f",
+            "surface-bright": "#242b42",
+            "on-surface-variant": "#a4aac3",
+            "surface-variant": "#1f2538",
+            "primary-container": "#004e5a",
+            "tertiary-dim": "#58e7ab",
+            "primary-fixed-dim": "#5de6ff",
+            "on-primary-fixed": "#004651",
+            "on-secondary-fixed-variant": "#6448b2",
+            "on-tertiary": "#006443",
+            "surface": "#0c0e15",
+            "inverse-on-surface": "#53555d",
+            "surface-container-low": "#10131d",
+            "on-secondary": "#260069",
+            "on-error": "#490106",
+            "secondary-container": "#432390",
+            "on-background": "#dfe4ff",
+            "secondary-fixed-dim": "#dbcdff",
+            "tertiary-fixed": "#69f6b8",
+            "on-surface": "#dfe4ff",
+            "primary-fixed": "#a2eeff",
+            "outline-variant": "#41475c",
+            "error-dim": "#bb5551",
+            "tertiary-container": "#69f6b8",
+            "on-tertiary-container": "#005a3c",
+            "inverse-primary": "#006977",
+            "error-container": "#7f2927",
+            "secondary-dim": "#a88cfb",
+            "on-primary": "#004752",
+            "surface-container-lowest": "#000000",
+            "background": "#0c0e15",
+            "on-secondary-fixed": "#472894",
+            "secondary-fixed": "#e8ddff",
+            "secondary": "#a88cfb",
+            "surface-dim": "#0c0e15",
+            "surface-container-highest": "#1f2538",
+            "primary": "#2fd9f4",
+            "tertiary": "#9bffce",
+            "error": "#ee7d77",
+            "on-secondary-container": "#c7b4ff",
+            "outline": "#6f758c",
+            "on-tertiary-fixed-variant": "#006544",
+            "on-tertiary-fixed": "#00452d",
+            "inverse-surface": "#faf8ff",
+            "on-error-container": "#ff9993"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": ["Geist"],
+            "display": ["Geist"],
+            "body": ["Inter"],
+            "label": ["JetBrains Mono"]
+          },
+          "fontSize": {}
+        },
+      },
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+      vertical-align: middle;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0c0e15;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1f2538;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #41475c;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary-container selection:text-on-primary-container overflow-hidden h-screen flex flex-col">
+<!-- TopNavBar -->
+<header class="bg-surface-container-low dark:bg-surface-container-low border-b border-outline-variant dark:border-outline-variant flex items-center justify-between w-full px-4 h-12 shrink-0 z-20">
+<div class="flex items-center gap-6">
+<div class="flex items-center gap-2.5">
+<div class="w-6 h-6 rounded bg-primary-container flex items-center justify-center border border-primary/30">
+<span class="material-symbols-outlined text-primary" style="font-size: 16px;">hub</span>
+</div>
+<span class="text-base font-headline font-bold tracking-tight text-on-surface dark:text-on-surface">MCP Relay</span>
+</div>
+<nav class="hidden md:flex items-center gap-5 text-sm">
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface transition-colors duration-150 py-3" href="#">Workspace</a>
+<a class="text-primary dark:text-primary border-b-2 border-primary dark:border-primary pb-1 font-medium py-3" href="#">Remote Hosts</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface transition-colors duration-150 py-3" href="#">Runtime</a>
+</nav>
+</div>
+<div class="flex items-center gap-2.5">
+<button class="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded bg-surface-container border border-outline-variant/60 text-xs text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors duration-150" type="button">
+<span class="material-symbols-outlined" style="font-size: 15px;">search</span>
+<span>Command</span>
+<kbd class="font-label text-[10px] px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant border border-outline-variant/50">⌘K</kbd>
+</button>
+<button class="px-2.5 py-1 rounded text-xs font-medium bg-surface-container border border-outline-variant/60 text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors duration-150 flex items-center gap-1.5" type="button">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary animate-pulse"></span>
+<span>Live Mode</span>
+</button>
+<button class="px-3 py-1 rounded text-xs font-medium bg-primary text-on-primary hover:bg-primary-dim transition-colors duration-150" type="button">
+        Deploy MCP
+      </button>
+<div class="h-4 w-px bg-outline-variant/50 mx-0.5"></div>
+<button class="p-1.5 rounded text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors duration-150" title="Terminal" type="button">
+<span class="material-symbols-outlined">terminal</span>
+</button>
+<button class="p-1.5 rounded text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors duration-150 relative" title="Notifications" type="button">
+<span class="material-symbols-outlined">notifications</span>
+<span class="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-primary"></span>
+</button>
+</div>
+</header>
+<!-- Main Shell -->
+<div class="flex flex-1 min-h-0 overflow-hidden">
+<!-- SideNavBar -->
+<aside class="w-56 shrink-0 bg-surface-container-low dark:bg-surface-container-low border-r border-outline-variant dark:border-outline-variant flex flex-col justify-between h-full px-3 py-4">
+<div class="space-y-4">
+<div class="px-2 py-1.5 rounded-lg bg-surface-container border border-outline-variant/40 flex items-center justify-between">
+<div class="min-w-0">
+<div class="text-xs font-headline font-bold tracking-tight text-on-surface truncate">MCP Relay</div>
+<div class="text-[11px] font-label text-on-surface-variant truncate">prod-linux-01</div>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant" style="font-size: 16px;">unfold_more</span>
+</div>
+<nav class="space-y-1">
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded text-sm text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-variant dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">dashboard</span>
+<span>Overview</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded text-sm text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-variant dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">dns</span>
+<span>MCP Servers</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded text-sm text-primary dark:text-primary font-medium bg-surface-container-high border border-outline-variant/50 transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">cloud_upload</span>
+<span>Remote Hosts</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded text-sm text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-variant dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">extension</span>
+<span>Extensions</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded text-sm text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-variant dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">settings_suggest</span>
+<span>System</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded text-sm text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-variant dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined">receipt_long</span>
+<span>Audit Logs</span>
+</a>
+</nav>
+</div>
+<div class="pt-3 border-t border-outline-variant/40">
+<div class="flex items-center gap-2 px-2.5 py-2 rounded text-xs font-medium text-tertiary bg-surface-container border border-outline-variant/40">
+<span class="material-symbols-outlined text-tertiary" style="font-size: 16px;">check_circle</span>
+<span>Cluster Healthy</span>
+</div>
+</div>
+</aside>
+<!-- Main Content Area -->
+<main class="flex-1 flex flex-col min-w-0 bg-background overflow-hidden">
+<!-- Subpage Action Bar -->
+<div class="h-12 px-5 border-b border-outline-variant/60 bg-surface-container-low/60 flex items-center justify-between shrink-0">
+<div class="flex items-center gap-2 text-xs">
+<span class="text-on-surface-variant">工作台</span>
+<span class="text-outline">/</span>
+<span class="text-on-surface font-medium">服务器配置</span>
+</div>
+<div class="flex items-center gap-2.5">
+<button class="px-3 py-1.5 rounded text-xs font-medium bg-surface-container border border-outline-variant/70 text-on-surface hover:bg-surface-variant transition-colors duration-150 flex items-center gap-1.5" id="batch-health-btn" type="button">
+<span class="material-symbols-outlined" style="font-size: 15px;">vital_signs</span>
+<span>批量健康检测</span>
+</button>
+<button class="px-3 py-1.5 rounded text-xs font-medium bg-primary text-on-primary hover:bg-primary-dim transition-colors duration-150 flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined" style="font-size: 15px;">add</span>
+<span>新增服务器</span>
+</button>
+</div>
+</div>
+<!-- Master-Detail Split Layout -->
+<div class="flex-1 flex min-h-0 overflow-hidden">
+<!-- Left Panel (320px): Independent Servers List -->
+<section class="w-80 shrink-0 border-r border-outline-variant/60 bg-surface-container-low/40 flex flex-col min-h-0">
+<div class="p-3 border-b border-outline-variant/50 space-y-2.5">
+<div class="relative">
+<span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant" style="font-size: 16px;">search</span>
+<input class="w-full pl-8 pr-3 py-1.5 text-xs rounded bg-surface-container border border-outline-variant/70 text-on-surface placeholder:text-outline focus:outline-none focus:border-primary transition-colors" id="server-search" placeholder="搜索节点名称、IP 或标签..." type="text"/>
+</div>
+<div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+<button class="env-chip px-2.5 py-1 rounded text-[11px] font-medium bg-primary-container text-on-primary-container border border-primary/40" type="button">全部</button>
+<button class="env-chip px-2.5 py-1 rounded text-[11px] font-medium bg-surface-container text-on-surface-variant border border-outline-variant/50 hover:text-on-surface" type="button">PROD</button>
+<button class="env-chip px-2.5 py-1 rounded text-[11px] font-medium bg-surface-container text-on-surface-variant border border-outline-variant/50 hover:text-on-surface" type="button">STAGING</button>
+<button class="env-chip px-2.5 py-1 rounded text-[11px] font-medium bg-surface-container text-on-surface-variant border border-outline-variant/50 hover:text-on-surface" type="button">DEV</button>
+</div>
+</div>
+<div class="flex-1 overflow-y-auto p-2.5 space-y-2" id="server-list">
+<!-- Card 1: prod-hk-01 (Selected) -->
+<button class="server-card w-full text-left p-3 rounded-lg bg-surface-container-high border border-outline-variant/70 border-l-2 border-l-primary transition-colors duration-150" data-server="prod-hk-01" type="button">
+<div class="flex items-center justify-between gap-2 mb-1.5">
+<span class="font-headline font-semibold text-sm text-on-surface truncate">prod-hk-01</span>
+<span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-tertiary-container/20 text-tertiary border border-tertiary/30 shrink-0">Agent Ready</span>
+</div>
+<div class="flex items-center justify-between text-[11px] font-label text-on-surface-variant">
+<span>103.42.18.91</span>
+<div class="flex items-center gap-2">
+<span class="text-tertiary">24ms</span>
+<span class="text-outline">•</span>
+<span>4 MCPs</span>
+</div>
+</div>
+</button>
+<!-- Card 2: gpu-lab-sg -->
+<button class="server-card w-full text-left p-3 rounded-lg bg-surface-container border border-outline-variant/50 hover:bg-surface-container-high transition-colors duration-150" data-server="gpu-lab-sg" type="button">
+<div class="flex items-center justify-between gap-2 mb-1.5">
+<span class="font-headline font-semibold text-sm text-on-surface truncate">gpu-lab-sg</span>
+<span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-tertiary-container/20 text-tertiary border border-tertiary/30 shrink-0">Agent Ready</span>
+</div>
+<div class="flex items-center justify-between text-[11px] font-label text-on-surface-variant">
+<span>192.168.12.44</span>
+<div class="flex items-center gap-2">
+<span class="text-tertiary">48ms</span>
+<span class="text-outline">•</span>
+<span>2 MCPs</span>
+</div>
+</div>
+</button>
+<!-- Card 3: dev-nas-local -->
+<button class="server-card w-full text-left p-3 rounded-lg bg-surface-container border border-outline-variant/50 hover:bg-surface-container-high transition-colors duration-150" data-server="dev-nas-local" type="button">
+<div class="flex items-center justify-between gap-2 mb-1.5">
+<span class="font-headline font-semibold text-sm text-on-surface truncate">dev-nas-local</span>
+<span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-secondary-container/40 text-secondary border border-secondary/30 shrink-0">未初始化 Bare</span>
+</div>
+<div class="flex items-center justify-between text-[11px] font-label text-on-surface-variant">
+<span>10.0.4.18</span>
+<div class="flex items-center gap-2">
+<span class="text-tertiary">12ms</span>
+<span class="text-outline">•</span>
+<span>0 MCPs</span>
+</div>
+</div>
+</button>
+<!-- Card 4: edge-us-west -->
+<button class="server-card w-full text-left p-3 rounded-lg bg-surface-container border border-outline-variant/50 hover:bg-surface-container-high transition-colors duration-150" data-server="edge-us-west" type="button">
+<div class="flex items-center justify-between gap-2 mb-1.5">
+<span class="font-headline font-semibold text-sm text-on-surface truncate">edge-us-west</span>
+<span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-error-container/40 text-error border border-error/30 shrink-0">离线</span>
+</div>
+<div class="flex items-center justify-between text-[11px] font-label text-on-surface-variant">
+<span>45.77.109.22</span>
+<div class="flex items-center gap-2">
+<span class="text-error">--</span>
+<span class="text-outline">•</span>
+<span>0 MCPs</span>
+</div>
+</div>
+</button>
+</div>
+</section>
+<!-- Right Detail Workspace -->
+<section class="flex-1 overflow-y-auto p-6 space-y-5 bg-background">
+<!-- Node Header -->
+<div class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-outline-variant/60">
+<div class="flex items-center gap-3">
+<h1 class="text-xl font-headline font-bold tracking-tight text-on-surface" id="detail-node-name">prod-hk-01</h1>
+<span class="px-2 py-0.5 rounded text-xs font-medium bg-tertiary-container/20 text-tertiary border border-tertiary/30" id="detail-node-badge">Agent Ready</span>
+<span class="text-xs font-label text-on-surface-variant">Ubuntu 24.04 LTS • x86_64</span>
+</div>
+<div class="flex items-center gap-2">
+<button class="px-2.5 py-1.5 rounded text-xs font-medium bg-surface-container border border-outline-variant/70 text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined" style="font-size: 15px;">content_copy</span>
+<span>Clone</span>
+</button>
+<button class="px-2.5 py-1.5 rounded text-xs font-medium bg-surface-container border border-outline-variant/70 text-error hover:bg-error-container/30 transition-colors flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined" style="font-size: 15px;">delete</span>
+<span>Delete</span>
+</button>
+<button class="px-3 py-1.5 rounded text-xs font-medium bg-primary text-on-primary hover:bg-primary-dim transition-colors flex items-center gap-1.5" id="test-conn-btn" type="button">
+<span class="material-symbols-outlined" style="font-size: 15px;">network_check</span>
+<span>测试连接</span>
+</button>
+<button class="px-3 py-1.5 rounded text-xs font-medium bg-surface-container-high border border-primary/40 text-primary hover:bg-primary-container/40 transition-colors flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined" style="font-size: 15px;">rocket_launch</span>
+<span>初始化 / 更新 Agent</span>
+</button>
+</div>
+</div>
+<!-- Top 2-Column Grid: SSH & Gateway -->
+<div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+<!-- Card 1: SSH 连接与身份认证 -->
+<div class="p-4 rounded-lg bg-surface-container border border-outline-variant/60 space-y-4">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary" style="font-size: 18px;">key</span>
+<h2 class="text-sm font-headline font-semibold text-on-surface">SSH 连接与身份认证</h2>
+</div>
+<span class="text-[11px] font-label text-on-surface-variant">OpenSSH_9.6p1</span>
+</div>
+<div class="grid grid-cols-3 gap-3">
+<div class="col-span-2 space-y-1">
+<label class="text-[11px] font-medium text-on-surface-variant">Host IP / 域名</label>
+<input class="w-full px-2.5 py-1.5 rounded text-xs font-label bg-surface-container-lowest border border-outline-variant/70 text-on-surface focus:outline-none focus:border-primary" type="text" value="103.42.18.91"/>
+</div>
+<div class="space-y-1">
+<label class="text-[11px] font-medium text-on-surface-variant">SSH Port</label>
+<input class="w-full px-2.5 py-1.5 rounded text-xs font-label bg-surface-container-lowest border border-outline-variant/70 text-on-surface focus:outline-none focus:border-primary" type="text" value="22"/>
+</div>
+</div>
+<div class="space-y-1">
+<label class="text-[11px] font-medium text-on-surface-variant">Username</label>
+<input class="w-full px-2.5 py-1.5 rounded text-xs font-label bg-surface-container-lowest border border-outline-variant/70 text-on-surface focus:outline-none focus:border-primary" type="text" value="mcp-admin"/>
+</div>
+<div class="space-y-2">
+<label class="text-[11px] font-medium text-on-surface-variant block">Auth Mode</label>
+<div class="grid grid-cols-3 p-0.5 rounded bg-surface-container-lowest border border-outline-variant/60">
+<button class="auth-tab py-1 rounded text-xs font-medium bg-surface-container-high text-primary border border-outline-variant/50" type="button">SSH Key</button>
+<button class="auth-tab py-1 rounded text-xs font-medium text-on-surface-variant hover:text-on-surface" type="button">Password</button>
+<button class="auth-tab py-1 rounded text-xs font-medium text-on-surface-variant hover:text-on-surface" type="button">Agent</button>
+</div>
+</div>
+<div class="space-y-1">
+<div class="flex items-center justify-between">
+<label class="text-[11px] font-medium text-on-surface-variant">Private Key (ed25519)</label>
+<span class="text-[11px] font-label text-tertiary">SHA256:9xK...4mQ</span>
+</div>
+<input class="w-full px-2.5 py-1.5 rounded text-xs font-label bg-surface-container-lowest border border-outline-variant/70 text-on-surface focus:outline-none focus:border-primary" type="password" value="••••••••••••••••••••••••••••••••••••••••••••"/>
+</div>
+</div>
+<!-- Card 2: MCP 统一网关与令牌 -->
+<div class="p-4 rounded-lg bg-surface-container border border-outline-variant/60 space-y-4">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary" style="font-size: 18px;">vpn_lock</span>
+<h2 class="text-sm font-headline font-semibold text-on-surface">MCP 统一网关与令牌</h2>
+</div>
+<span class="text-[11px] font-label text-tertiary">HTTPS / WSS</span>
+</div>
+<div class="grid grid-cols-2 gap-3 items-end">
+<div class="space-y-1">
+<label class="text-[11px] font-medium text-on-surface-variant">Gateway Port</label>
+<input class="w-full px-2.5 py-1.5 rounded text-xs font-label bg-surface-container-lowest border border-outline-variant/70 text-on-surface focus:outline-none focus:border-primary" type="text" value="8443"/>
+</div>
+<div class="flex items-center justify-between px-3 py-1.5 rounded bg-surface-container-lowest border border-outline-variant/60">
+<span class="text-xs text-on-surface">TLS 1.3 加密</span>
+<button aria-pressed="true" class="toggle-btn w-8 h-4 rounded-full bg-primary p-0.5 flex justify-end transition-colors" type="button">
+<span class="w-3 h-3 rounded-full bg-on-primary"></span>
+</button>
+</div>
+</div>
+<div class="space-y-1.5">
+<label class="text-[11px] font-medium text-on-surface-variant">Bearer Token</label>
+<div class="flex items-center gap-1.5">
+<div class="relative flex-1">
+<input class="w-full pl-2.5 pr-8 py-1.5 rounded text-xs font-label bg-surface-container-lowest border border-outline-variant/70 text-on-surface focus:outline-none focus:border-primary" id="bearer-token-input" type="password" value="mcpr_live_8f92a7c1d4e609b23a11f8e7"/>
+<button class="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface" id="toggle-token-vis" type="button">
+<span class="material-symbols-outlined" style="font-size: 16px;">visibility</span>
+</button>
+</div>
+<button class="px-2.5 py-1.5 rounded text-xs font-medium bg-surface-container-high border border-outline-variant/70 text-on-surface hover:bg-surface-variant transition-colors" type="button">Generate Token</button>
+<button class="px-2.5 py-1.5 rounded text-xs font-medium bg-surface-container-high border border-outline-variant/70 text-on-surface hover:bg-surface-variant transition-colors" id="copy-token-btn" type="button">Copy</button>
+</div>
+</div>
+<div class="flex items-center justify-between px-3 py-2 rounded bg-surface-container-lowest border border-outline-variant/60">
+<div>
+<div class="text-xs font-medium text-on-surface">CORS 跨域访问控制</div>
+<div class="text-[11px] text-on-surface-variant">允许本地 IDE 与 Web 控制台直连</div>
+</div>
+<button aria-pressed="true" class="toggle-btn w-8 h-4 rounded-full bg-primary p-0.5 flex justify-end transition-colors" type="button">
+<span class="w-3 h-3 rounded-full bg-on-primary"></span>
+</button>
+</div>
+</div>
+</div>
+<!-- Card 3: 远程节点初始化 (Bootstrap Agent) -->
+<div class="p-4 rounded-lg bg-surface-container border border-outline-variant/60 space-y-4">
+<div class="flex flex-wrap items-center justify-between gap-3">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary" style="font-size: 18px;">terminal</span>
+<h2 class="text-sm font-headline font-semibold text-on-surface">远程节点初始化 (Bootstrap Agent)</h2>
+</div>
+<div class="flex items-center gap-1.5">
+<span class="px-2 py-0.5 rounded text-[11px] font-label bg-surface-container-high text-tertiary border border-tertiary/30">Node 22</span>
+<span class="px-2 py-0.5 rounded text-[11px] font-label bg-surface-container-high text-tertiary border border-tertiary/30">Python 3.12</span>
+<span class="px-2 py-0.5 rounded text-[11px] font-label bg-surface-container-high text-primary border border-primary/30">uv</span>
+<span class="px-2 py-0.5 rounded text-[11px] font-label bg-surface-container-high text-on-surface-variant border border-outline-variant/60">stdio-bridge</span>
+</div>
+</div>
+<div class="flex items-center gap-2 border-b border-outline-variant/50 pb-2">
+<button class="bootstrap-tab px-3 py-1 rounded text-xs font-medium bg-primary-container text-on-primary-container border border-primary/40" data-method="systemd" type="button">Systemd 一键脚本</button>
+<button class="bootstrap-tab px-3 py-1 rounded text-xs font-medium bg-surface-container-high text-on-surface-variant border border-outline-variant/50 hover:text-on-surface" data-method="docker" type="button">Docker 容器</button>
+<button class="bootstrap-tab px-3 py-1 rounded text-xs font-medium bg-surface-container-high text-on-surface-variant border border-outline-variant/50 hover:text-on-surface" data-method="ssh" type="button">SSH Bridge</button>
+</div>
+<div class="relative rounded-lg bg-surface-container-lowest border border-outline-variant/60 p-3.5">
+<button class="absolute right-2.5 top-2.5 px-2.5 py-1 rounded text-[11px] font-medium bg-surface-container-high border border-outline-variant/70 text-on-surface hover:bg-surface-variant transition-colors flex items-center gap-1" id="copy-script-btn" type="button">
+<span class="material-symbols-outlined" style="font-size: 14px;">content_copy</span>
+<span>Copy Script</span>
+</button>
+<pre class="font-label text-xs text-on-surface leading-relaxed overflow-x-auto pr-24" id="bootstrap-code">curl -fsSL https://get.mcprelay.dev/agent.sh | sudo bash -s -- \
+  --node-id prod-hk-01 \
+  --gateway-port 8443 \
+  --token mcpr_live_8f92a7c1d4e609b23a11f8e7 \
+  --systemd-enable</pre>
+</div>
+</div>
+<!-- Bottom 2-Column Grid: Diagnostics & Deployed MCPs -->
+<div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+<!-- Card 4: 连接诊断结果 -->
+<div class="p-4 rounded-lg bg-surface-container border border-outline-variant/60 space-y-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-tertiary" style="font-size: 18px;">verified</span>
+<h2 class="text-sm font-headline font-semibold text-on-surface">连接诊断结果</h2>
+</div>
+<span class="text-[11px] font-label text-on-surface-variant">Last check: 12s ago</span>
+</div>
+<div class="space-y-2" id="diag-steps">
+<div class="flex items-center justify-between px-3 py-2 rounded bg-surface-container-lowest border border-outline-variant/50">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-tertiary" style="font-size: 16px;">check_circle</span>
+<span class="text-xs font-medium text-on-surface">1. TCP Reachable</span>
+</div>
+<span class="text-xs font-label text-tertiary">24ms</span>
+</div>
+<div class="flex items-center justify-between px-3 py-2 rounded bg-surface-container-lowest border border-outline-variant/50">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-tertiary" style="font-size: 16px;">check_circle</span>
+<span class="text-xs font-medium text-on-surface">2. SSH Handshake</span>
+</div>
+<span class="text-xs font-label text-tertiary">ed25519 OK</span>
+</div>
+<div class="flex items-center justify-between px-3 py-2 rounded bg-surface-container-lowest border border-outline-variant/50">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-tertiary" style="font-size: 16px;">check_circle</span>
+<span class="text-xs font-medium text-on-surface">3. Gateway Token Auth</span>
+</div>
+<span class="text-xs font-label text-tertiary">TLS 1.3</span>
+</div>
+<div class="flex items-center justify-between px-3 py-2 rounded bg-surface-container-lowest border border-outline-variant/50">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-tertiary" style="font-size: 16px;">check_circle</span>
+<span class="text-xs font-medium text-on-surface">4. Runtime Probe</span>
+</div>
+<span class="text-xs font-label text-tertiary">Node 22 / uv</span>
+</div>
+<div class="flex items-center justify-between px-3 py-2 rounded bg-surface-container-lowest border border-outline-variant/50">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-tertiary" style="font-size: 16px;">check_circle</span>
+<span class="text-xs font-medium text-on-surface">5. MCP Agent v1.2 Ready</span>
+</div>
+<span class="text-xs font-label text-tertiary">Active</span>
+</div>
+</div>
+</div>
+<!-- Card 5: 该节点已部署 MCP -->
+<div class="p-4 rounded-lg bg-surface-container border border-outline-variant/60 space-y-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary" style="font-size: 18px;">dns</span>
+<h2 class="text-sm font-headline font-semibold text-on-surface">该节点已部署 MCP</h2>
+</div>
+<span class="text-[11px] font-label text-on-surface-variant">4 Running</span>
+</div>
+<div class="space-y-2">
+<a class="flex items-center justify-between px-3 py-2.5 rounded bg-surface-container-lowest border border-outline-variant/50 hover:border-primary/50 transition-colors group" href="#">
+<div class="flex items-center gap-2.5">
+<span class="w-2 h-2 rounded-full bg-tertiary"></span>
+<span class="text-xs font-label font-medium text-on-surface">postgres-prod</span>
+<span class="text-[11px] text-on-surface-variant">stdio • :5432</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant group-hover:text-primary transition-colors" style="font-size: 16px;">arrow_forward</span>
+</a>
+<a class="flex items-center justify-between px-3 py-2.5 rounded bg-surface-container-lowest border border-outline-variant/50 hover:border-primary/50 transition-colors group" href="#">
+<div class="flex items-center gap-2.5">
+<span class="w-2 h-2 rounded-full bg-tertiary"></span>
+<span class="text-xs font-label font-medium text-on-surface">redis-cache</span>
+<span class="text-[11px] text-on-surface-variant">sse • :6379</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant group-hover:text-primary transition-colors" style="font-size: 16px;">arrow_forward</span>
+</a>
+<a class="flex items-center justify-between px-3 py-2.5 rounded bg-surface-container-lowest border border-outline-variant/50 hover:border-primary/50 transition-colors group" href="#">
+<div class="flex items-center gap-2.5">
+<span class="w-2 h-2 rounded-full bg-tertiary"></span>
+<span class="text-xs font-label font-medium text-on-surface">filesystem-ro</span>
+<span class="text-[11px] text-on-surface-variant">stdio • /srv/data</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant group-hover:text-primary transition-colors" style="font-size: 16px;">arrow_forward</span>
+</a>
+<a class="flex items-center justify-between px-3 py-2.5 rounded bg-surface-container-lowest border border-outline-variant/50 hover:border-primary/50 transition-colors group" href="#">
+<div class="flex items-center gap-2.5">
+<span class="w-2 h-2 rounded-full bg-tertiary"></span>
+<span class="text-xs font-label font-medium text-on-surface">github-enterprise</span>
+<span class="text-[11px] text-on-surface-variant">http • :8080</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant group-hover:text-primary transition-colors" style="font-size: 16px;">arrow_forward</span>
+</a>
+</div>
+</div>
+</div>
+</section>
+</div>
+</main>
+</div>
+<script>
+    // Server card selection
+    const serverCards = document.querySelectorAll('.server-card');
+    const detailName = document.getElementById('detail-node-name');
+    serverCards.forEach(card => {
+      card.addEventListener('click', () => {
+        serverCards.forEach(c => {
+          c.classList.remove('bg-surface-container-high', 'border-l-2', 'border-l-primary');
+          c.classList.add('bg-surface-container');
+        });
+        card.classList.remove('bg-surface-container');
+        card.classList.add('bg-surface-container-high', 'border-l-2', 'border-l-primary');
+        detailName.textContent = card.dataset.server;
+      });
+    });
+
+    // Bootstrap method tabs
+    const bootstrapScripts = {
+      systemd: `curl -fsSL https://get.mcprelay.dev/agent.sh | sudo bash -s -- \\\n  --node-id prod-hk-01 \\\n  --gateway-port 8443 \\\n  --token mcpr_live_8f92a7c1d4e609b23a11f8e7 \\\n  --systemd-enable`,
+      docker: `docker run -d --name mcprelay-agent --restart unless-stopped \\\n  -p 8443:8443 \\\n  -e MCP_NODE_ID=prod-hk-01 \\\n  -e MCP_TOKEN=mcpr_live_8f92a7c1d4e609b23a11f8e7 \\\n  ghcr.io/mcprelay/agent:v1.2`,
+      ssh: `ssh -N -L 8443:127.0.0.1:8443 mcp-admin@103.42.18.91 \\\n  -o ServerAliveInterval=30 \\\n  -i ~/.ssh/mcprelay_ed25519`
+    };
+    const bootstrapTabs = document.querySelectorAll('.bootstrap-tab');
+    const bootstrapCode = document.getElementById('bootstrap-code');
+    bootstrapTabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        bootstrapTabs.forEach(t => {
+          t.className = 'bootstrap-tab px-3 py-1 rounded text-xs font-medium bg-surface-container-high text-on-surface-variant border border-outline-variant/50 hover:text-on-surface';
+        });
+        tab.className = 'bootstrap-tab px-3 py-1 rounded text-xs font-medium bg-primary-container text-on-primary-container border border-primary/40';
+        bootstrapCode.textContent = bootstrapScripts[tab.dataset.method];
+      });
+    });
+
+    // Token visibility toggle
+    const tokenInput = document.getElementById('bearer-token-input');
+    const toggleVisBtn = document.getElementById('toggle-token-vis');
+    toggleVisBtn.addEventListener('click', () => {
+      const isPassword = tokenInput.type === 'password';
+      tokenInput.type = isPassword ? 'text' : 'password';
+      toggleVisBtn.querySelector('span').textContent = isPassword ? 'visibility_off' : 'visibility';
+    });
+
+    // Copy script feedback
+    const copyScriptBtn = document.getElementById('copy-script-btn');
+    copyScriptBtn.addEventListener('click', () => {
+      navigator.clipboard?.writeText(bootstrapCode.textContent);
+      const label = copyScriptBtn.querySelector('span:last-child');
+      label.textContent = 'Copied';
+      setTimeout(() => { label.textContent = 'Copy Script'; }, 1500);
+    });
+  </script>
+</body></html>

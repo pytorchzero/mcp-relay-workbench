@@ -1,0 +1,1519 @@
+(function (global) {
+  'use strict';
+
+  global.MCPRelay = global.MCPRelay || {};
+
+  function getStore() {
+    return global.MCPRelay.store;
+  }
+
+  function isLiveMode() {
+    var st = getStore();
+    var settings = st ? st.getState().settings : null;
+    return Boolean(settings && settings.connectionMode === 'live');
+  }
+
+  function sleep(ms) {
+    return new Promise(function (resolve) {
+      global.setTimeout(resolve, ms);
+    });
+  }
+
+  function nowTimeLabel() {
+    var d = new Date();
+    return (
+      String(d.getHours()).padStart(2, '0') + ':' +
+      String(d.getMinutes()).padStart(2, '0') + ':' +
+      String(d.getSeconds()).padStart(2, '0')
+    );
+  }
+
+  function sanitizeSlug(value) {
+    var s = String(value || 'mcp-service')
+      .toLowerCase()
+      .replace(/-mcp$/, '')
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    return s || 'mcp-service';
+  }
+
+  function shellQuote(value) {
+    return "'" + String(value == null ? '' : value).replace(/'/g, "'\\''") + "'";
+  }
+
+  function resolveServer(serverOrId) {
+    if (!serverOrId) return null;
+    if (typeof serverOrId === 'string') {
+      var st = getStore();
+      return st ? st.getServerById(serverOrId) : null;
+    }
+    return serverOrId;
+  }
+
+  function getServerGatewayBaseUrl(server) {
+    var srv = resolveServer(server);
+    if (!srv) return '';
+    var proto = srv.gatewayProtocol === 'http' ? 'http' : 'https';
+    var host = String(srv.host || '')
+      .trim()
+      .replace(/^https?:\/\//i, '')
+      .replace(/\/+$/, '');
+    var port = Number(srv.gatewayPort) || 8443;
+    if (!host) return '';
+    return proto + '://' + host + ':' + port;
+  }
+
+  function getMcpExposedUrl(server, slug) {
+    var base = getServerGatewayBaseUrl(server);
+    if (!base) return '';
+    return base + '/mcp/' + sanitizeSlug(slug);
+  }
+
+  function computeExposedProtocol(transport, bridgeMode) {
+    if (transport === 'stdio') {
+      return bridgeMode === 'auto-sse' ? 'stdio->SSE' : 'stdio->HTTP';
+    }
+    if (transport === 'sse') return 'SSE';
+    return 'Streamable HTTP';
+  }
+
+  function parseCustomHeaders(raw) {
+    var headers = {};
+    if (!raw || typeof raw !== 'string') return headers;
+    var forbidden = { host: 1, origin: 1, 'content-length': 1, connection: 1, 'user-agent': 1 };
+    raw.split(/\r?\n/).forEach(function (line) {
+      var idx = line.indexOf(':');
+      if (idx <= 0) return;
+      var key = line.slice(0, idx).trim();
+      var val = line.slice(idx + 1).trim();
+      if (key && val && !forbidden[key.toLowerCase()]) {
+        headers[key] = val;
+      }
+    });
+    return headers;
+  }
+
+  function validateServerConfig(server) {
+    if (!server) {
+      return { ok: false, field: 'server', message: '未选择目标服务器节点' };
+    }
+    var host = String(server.host || '').trim();
+    if (!host) {
+      return { ok: false, field: 'host', message: '主机 IP 或域名不能为空' };
+    }
+    if (/\s/.test(host)) {
+      return { ok: false, field: 'host', message: '主机地址包含非法空白字符: ' + host };
+    }
+    var gwPort = Number(server.gatewayPort);
+    if (!isFinite(gwPort) || gwPort < 1 || gwPort > 65535) {
+      return { ok: false, field: 'gatewayPort', message: '网关端口必须在 1–65535 之间' };
+    }
+    if (server.sshPort !== undefined && server.sshPort !== '') {
+      var sshPort = Number(server.sshPort);
+      if (!isFinite(sshPort) || sshPort < 1 || sshPort > 65535) {
+        return { ok: false, field: 'sshPort', message: 'SSH 端口必须在 1–65535 之间' };
+      }
+    }
+    if (!String(server.token || '').trim()) {
+      return { ok: false, field: 'token', message: 'Gateway Bearer Token 未配置' };
+    }
+    return { ok: true };
+  }
+
+  function logConsole(level, serverName, source, message, category) {
+    var st = getStore();
+    if (!st) return;
+    st.appendConsoleLog({
+      level: level || 'INFO',
+      server: serverName || 'workbench',
+      source: source || 'adapter',
+      message: message,
+      category: category || 'logs'
+    });
+  }
+
+  /* ---- Live HTTP Fetch Helper ---- */
+
+  function liveFetch(server, path, options) {
+    var srv = resolveServer(server);
+    var base = getServerGatewayBaseUrl(srv);
+    if (!base) {
+      return Promise.reject(new Error('服务器网关地址未配置完整'));
+    }
+
+    var opts = options || {};
+    var st = getStore();
+    var settings = st ? st.getState().settings : {};
+    var timeoutMs = opts.timeoutMs || Number(srv.connectTimeoutMs) || Number(settings.requestTimeoutMs) || 10000;
+    var url = base + path;
+
+    var headers = Object.assign(
+      { Accept: 'application/json' },
+      parseCustomHeaders(srv.customHeaders),
+      opts.headers || {}
+    );
+    if (srv.token) {
+      headers['Authorization'] = 'Bearer ' + srv.token;
+      headers['X-MCP-Relay-Token'] = srv.token;
+    }
+    if (opts.body !== undefined && !headers['Content-Type']) {
+      headers['Content-Type'] = 'application/json';
+    }
+
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = null;
+    if (controller) {
+      timer = global.setTimeout(function () {
+        controller.abort();
+      }, timeoutMs);
+    }
+
+    var fetchOpts = {
+      method: opts.method || 'GET',
+      headers: headers,
+      mode: 'cors',
+      signal: controller ? controller.signal : undefined
+    };
+    if (opts.body !== undefined) {
+      fetchOpts.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
+    }
+
+    var t0 = Date.now();
+    return global.fetch(url, fetchOpts).then(
+      function (res) {
+        if (timer) global.clearTimeout(timer);
+        var elapsed = Math.max(1, Date.now() - t0);
+        return res.text().then(function (rawText) {
+          var data = null;
+          if (rawText) {
+            try {
+              data = JSON.parse(rawText);
+            } catch (e) {
+              data = { raw: rawText };
+            }
+          }
+          if (!res.ok) {
+            var errMsg = (data && (data.error || data.message)) || ('HTTP ' + res.status + ' ' + res.statusText);
+            var err = new Error(errMsg);
+            err.status = res.status;
+            err.data = data;
+            err.elapsed = elapsed;
+            throw err;
+          }
+          return { data: data || {}, status: res.status, elapsed: elapsed };
+        });
+      },
+      function (err) {
+        if (timer) global.clearTimeout(timer);
+        if (err && err.name === 'AbortError') {
+          var timeoutErr = new Error('连接超时 (' + timeoutMs + 'ms): ' + url);
+          timeoutErr.code = 'ETIMEDOUT';
+          throw timeoutErr;
+        }
+        var netErr = new Error('无法访问远端 Agent (' + url + ')，请确认服务已启动、防火墙放行端口且启用 CORS');
+        netErr.code = 'ENETWORK';
+        netErr.cause = err;
+        throw netErr;
+      }
+    );
+  }
+
+  function normalizeLiveMcp(server, raw, existing) {
+    var slug = sanitizeSlug(raw.slug || raw.name || raw.id);
+    var tools = Array.isArray(raw.tools) ? raw.tools : (existing && existing.tools) || [];
+    var resources = Array.isArray(raw.resources) ? raw.resources : (existing && existing.resources) || [];
+    var prompts = Array.isArray(raw.prompts) ? raw.prompts : (existing && existing.prompts) || [];
+    var transport = raw.transport || (existing && existing.transport) || 'stdio';
+    var bridgeMode = raw.bridgeMode || (existing && existing.bridgeMode) || 'auto-http';
+    var localId = (existing && existing.id) || ('live-' + server.id + '-' + sanitizeSlug(raw.id || slug));
+
+    var envObj = {};
+    if (raw.env && typeof raw.env === 'object') {
+      envObj = raw.env;
+    } else if (existing && existing.env) {
+      envObj = existing.env;
+    } else if (Array.isArray(raw.envKeys)) {
+      raw.envKeys.forEach(function (k) { envObj[k] = '****'; });
+    }
+
+    return {
+      id: localId,
+      remoteId: raw.id || slug,
+      slug: slug,
+      name: raw.name || raw.id || slug,
+      version: raw.version || (existing && existing.version) || '1.0.0',
+      description: raw.description || (existing && existing.description) || '',
+      serverId: server.id,
+      status: raw.status || 'running',
+      sourceType: raw.sourceType || (existing && existing.sourceType) || 'files',
+      sourceLabel: raw.sourceLabel || raw.deployDir || (existing && existing.sourceLabel) || slug,
+      transport: transport,
+      bridgeMode: bridgeMode,
+      exposedProtocol: raw.exposedProtocol || computeExposedProtocol(transport, bridgeMode),
+      endpointUrl: raw.endpointUrl || getMcpExposedUrl(server, slug),
+      command: raw.command || (existing && existing.command) || 'node',
+      args: Array.isArray(raw.args) ? raw.args : ((existing && existing.args) || []),
+      env: envObj,
+      processManager: raw.processManager || server.processManager || 'agent-supervisor',
+      autoRestart: raw.autoRestart !== undefined ? Boolean(raw.autoRestart) : true,
+      pid: raw.pid !== undefined ? raw.pid : null,
+      toolsCount: raw.toolsCount !== undefined ? raw.toolsCount : tools.length,
+      resourcesCount: raw.resourcesCount !== undefined ? raw.resourcesCount : resources.length,
+      promptsCount: raw.promptsCount !== undefined ? raw.promptsCount : prompts.length,
+      tools: tools,
+      resources: resources,
+      prompts: prompts,
+      cpuPct: raw.cpuPct !== undefined ? Number(raw.cpuPct) : 0,
+      memoryMb: raw.memoryMb !== undefined ? Number(raw.memoryMb) : 0,
+      uptimeSec: raw.uptimeSec !== undefined ? Number(raw.uptimeSec) : 0,
+      requests24h: raw.requests24h !== undefined ? Number(raw.requests24h) : 0,
+      p95LatencyMs: raw.p95LatencyMs !== undefined ? Number(raw.p95LatencyMs) : 0,
+      sparkline: Array.isArray(raw.sparkline) && raw.sparkline.length
+        ? raw.sparkline
+        : ((existing && existing.sparkline) || [18, 22, 20, 24, 21, 25, 23, 20, 22, 24, 21, raw.p95LatencyMs || 22]),
+      deployedAt: raw.deployedAt || (existing && existing.deployedAt) || new Date().toISOString(),
+      lastError: raw.lastError !== undefined ? raw.lastError : null,
+      logs: Array.isArray(raw.logs) ? raw.logs : ((existing && existing.logs) || [])
+    };
+  }
+
+  function findStoredMcp(mcpId) {
+    var st = getStore();
+    if (!st) return null;
+    return st.getMcpById(mcpId);
+  }
+
+  function getRemoteMcpId(mcpId) {
+    var mcp = findStoredMcp(mcpId);
+    if (!mcp) return mcpId;
+    return mcp.remoteId || mcp.slug || mcp.id;
+  }
+
+  /* ---- Mock Generators for Deploy & Tool Calls ---- */
+
+  function generateDiscoveredCapabilities(payload) {
+    var nameLower = String((payload && (payload.name || payload.slug)) || 'custom').toLowerCase();
+    var slug = sanitizeSlug(payload && (payload.slug || payload.name));
+
+    if (nameLower.indexOf('redis') >= 0 || nameLower.indexOf('cache') >= 0) {
+      return {
+        tools: [
+          { name: 'redis_get', description: '读取指定 Key 的缓存值', inputSchema: { type: 'object', properties: { key: { type: 'string' } }, required: ['key'] } },
+          { name: 'redis_scan', description: '按前缀模式扫描键空间', inputSchema: { type: 'object', properties: { pattern: { type: 'string', default: '*' }, count: { type: 'number', default: 50 } } } },
+          { name: 'redis_info', description: '查看 Redis 内存与命中率指标', inputSchema: { type: 'object', properties: { section: { type: 'string', default: 'memory' } } } }
+        ],
+        resources: [{ uri: 'redis://cluster/stats', name: 'Redis Keyspace Metrics' }],
+        prompts: [{ name: 'analyze_hot_keys', description: '排查高 QPS 热键与过期策略' }]
+      };
+    }
+
+    if (nameLower.indexOf('docker') >= 0 || nameLower.indexOf('k8s') >= 0 || nameLower.indexOf('kube') >= 0) {
+      return {
+        tools: [
+          { name: 'list_containers', description: '列出运行中的容器与健康状态', inputSchema: { type: 'object', properties: { all: { type: 'boolean', default: false } } } },
+          { name: 'inspect_logs', description: '拉取容器最近标准输出日志', inputSchema: { type: 'object', properties: { container: { type: 'string' }, tail: { type: 'number', default: 100 } }, required: ['container'] } },
+          { name: 'container_stats', description: '采样容器 CPU / 内存占用', inputSchema: { type: 'object', properties: { container: { type: 'string' } }, required: ['container'] } }
+        ],
+        resources: [{ uri: 'docker://engine/info', name: 'Container Runtime Overview' }],
+        prompts: [{ name: 'triage_crashloop', description: '分析容器重启日志并给出排障建议' }]
+      };
+    }
+
+    return {
+      tools: [
+        {
+          name: slug.replace(/-/g, '_') + '_status',
+          description: '返回 ' + (payload.name || slug) + ' 运行态健康信息与版本',
+          inputSchema: { type: 'object', properties: { verbose: { type: 'boolean', default: true } } }
+        },
+        {
+          name: slug.replace(/-/g, '_') + '_query',
+          description: '向 ' + (payload.name || slug) + ' 提交结构化检索或执行参数',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              input: { type: 'string', description: '输入参数或表达式' },
+              limit: { type: 'number', default: 10 }
+            },
+            required: ['input']
+          }
+        },
+        {
+          name: slug.replace(/-/g, '_') + '_validate',
+          description: '校验输入配置或任务负载是否合法',
+          inputSchema: {
+            type: 'object',
+            properties: { payload: { type: 'string', description: '待校验 JSON 或文本' } },
+            required: ['payload']
+          }
+        }
+      ],
+      resources: [
+        { uri: 'mcp://' + slug + '/manifest', name: (payload.name || slug) + ' Manifest' }
+      ],
+      prompts: [
+        { name: 'quick_start_' + slug.replace(/-/g, '_'), description: '引导客户端调用 ' + (payload.name || slug) + ' 的常用工具链' }
+      ]
+    };
+  }
+
+  function synthesizeMockToolResult(server, mcp, toolName, argsObj) {
+    var args = argsObj && typeof argsObj === 'object' ? argsObj : {};
+    var nowIso = new Date().toISOString();
+
+    if (toolName === 'read_file') {
+      var targetPath = args.path || '/data/workspace/package.json';
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            path: targetPath,
+            encoding: args.encoding || 'utf8',
+            bytes: 412,
+            preview: '{\n  "name": "mcp-relay-workspace",\n  "version": "1.4.2",\n  "type": "module",\n  "scripts": { "start": "node dist/index.js" }\n}'
+          }, null, 2)
+        }],
+        isError: false,
+        _meta: { server: server.name, mcp: mcp.name, executedAt: nowIso }
+      };
+    }
+
+    if (toolName === 'list_directory' || toolName === 'directory_tree') {
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            path: args.path || '/data/workspace',
+            entries: [
+              { name: 'package.json', type: 'file', size: 1248 },
+              { name: 'README.md', type: 'file', size: 4820 },
+              { name: 'src/', type: 'dir', children: 14 },
+              { name: 'dist/', type: 'dir', children: 6 }
+            ]
+          }, null, 2)
+        }],
+        isError: false,
+        _meta: { server: server.name, mcp: mcp.name, executedAt: nowIso }
+      };
+    }
+
+    if (toolName === 'query_readonly') {
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            sql: args.sql || 'SELECT id, service, status, p95_ms FROM deployments LIMIT 3',
+            rowCount: 3,
+            rows: [
+              { id: 1041, service: 'filesystem-mcp', status: 'running', p95_ms: 28 },
+              { id: 1042, service: 'postgres-mcp', status: 'running', p95_ms: 36 },
+              { id: 1043, service: 'github-mcp', status: 'running', p95_ms: 62 }
+            ]
+          }, null, 2)
+        }],
+        isError: false,
+        _meta: { server: server.name, mcp: mcp.name, executedAt: nowIso }
+      };
+    }
+
+    if (toolName === 'list_pull_requests') {
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            repo: (args.owner || 'org') + '/' + (args.repo || 'mcp-relay'),
+            state: args.state || 'open',
+            pullRequests: [
+              { number: 148, title: 'feat(bridge): support Streamable HTTP session resume', author: 'dev-ops', checks: 'passing' },
+              { number: 145, title: 'fix(agent): clean up orphan stdio child process on SIGTERM', author: 'infra-bot', checks: 'passing' }
+            ]
+          }, null, 2)
+        }],
+        isError: false,
+        _meta: { server: server.name, mcp: mcp.name, executedAt: nowIso }
+      };
+    }
+
+    if (toolName === 'fetch_url' || toolName === 'fetch_markdown') {
+      return {
+        content: [{
+          type: 'text',
+          text: '# Fetched Document\n\n- **Source**: ' + (args.url || 'https://modelcontextprotocol.io/specification') + '\n- **Status**: 200 OK\n- **Content-Length**: 14.2 KB\n\n> Model Context Protocol (MCP) standardizes how LLM clients connect to external tools, resources, and prompts over stdio, Streamable HTTP, and SSE.'
+        }],
+        isError: false,
+        _meta: { server: server.name, mcp: mcp.name, executedAt: nowIso }
+      };
+    }
+
+    if (toolName === 'brave_web_search') {
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            query: args.query || 'Model Context Protocol Streamable HTTP',
+            results: [
+              { title: 'MCP Specification — Streamable HTTP Transport', url: 'https://modelcontextprotocol.io/docs/concepts/transports', snippet: 'Streamable HTTP replaces legacy SSE-only endpoints with unified POST/GET JSON-RPC streaming.' },
+              { title: 'Deploying Remote MCP Servers on Linux', url: 'https://github.com/modelcontextprotocol/servers', snippet: 'Reference implementations for filesystem, postgres, github, and fetch servers.' }
+            ]
+          }, null, 2)
+        }],
+        isError: false,
+        _meta: { server: server.name, mcp: mcp.name, executedAt: nowIso }
+      };
+    }
+
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          ok: true,
+          tool: toolName,
+          mcp: mcp.name,
+          server: server.name,
+          endpoint: mcp.endpointUrl,
+          echoArguments: args,
+          timestamp: nowIso
+        }, null, 2)
+      }],
+      isError: false,
+      _meta: { server: server.name, mcp: mcp.name, executedAt: nowIso }
+    };
+  }
+
+  /* ---- Core Adapter Methods ---- */
+
+  var adapter = {
+    getServerGatewayBaseUrl: getServerGatewayBaseUrl,
+    getMcpExposedUrl: getMcpExposedUrl,
+
+    testServerConnection: function (serverInput, onStep) {
+      var server = resolveServer(serverInput);
+      var st = getStore();
+      var notifyStep = function (step) {
+        if (typeof onStep === 'function') {
+          try { onStep(step); } catch (e) {}
+        }
+      };
+
+      var validation = validateServerConfig(server);
+      if (!validation.ok) {
+        var failedChecks = [
+          {
+            id: validation.field === 'token' ? 'auth' : 'tcp',
+            label: validation.field === 'token' ? 'Bearer Token 鉴权' : '配置参数校验',
+            status: 'fail',
+            latencyMs: 0,
+            detail: validation.message
+          }
+        ];
+        notifyStep(failedChecks[0]);
+        if (server && st && server.id) {
+          st.updateServer(server.id, {
+            lastCheckedAt: new Date().toISOString(),
+            lastDiagnostics: failedChecks
+          });
+        }
+        logConsole('ERROR', (server && server.name) || 'unknown', 'diagnostics', validation.message, 'diagnostics');
+        return Promise.resolve({
+          ok: false,
+          rttMs: null,
+          checks: failedChecks,
+          agentState: (server && server.agentState) || 'offline',
+          runtimes: (server && server.runtimes) || {},
+          error: validation.message
+        });
+      }
+
+      if (isLiveMode()) {
+        return runLiveDiagnostics(server, notifyStep);
+      }
+      return runMockDiagnostics(server, notifyStep);
+    },
+
+    bootstrapServer: function (serverInput, method, onStep) {
+      var server = resolveServer(serverInput);
+      var bootMethod = method || (server && server.bootstrapMethod) || 'systemd';
+      var notifyStep = function (step) {
+        if (typeof onStep === 'function') {
+          try { onStep(step); } catch (e) {}
+        }
+      };
+
+      var validation = validateServerConfig(server);
+      if (!validation.ok) {
+        logConsole('ERROR', (server && server.name) || 'unknown', 'bootstrap', validation.message, 'logs');
+        return Promise.reject(new Error(validation.message));
+      }
+
+      if (isLiveMode()) {
+        return runLiveBootstrap(server, bootMethod, notifyStep);
+      }
+      return runMockBootstrap(server, bootMethod, notifyStep);
+    },
+
+    syncServerMcps: function (serverInput) {
+      var server = resolveServer(serverInput);
+      var st = getStore();
+      if (!server) return Promise.resolve({ ok: false, instances: [] });
+
+      if (!isLiveMode()) {
+        var localList = st ? st.getState().mcps.filter(function (m) { return m.serverId === server.id; }) : [];
+        return sleep(180).then(function () {
+          return { ok: true, instances: localList };
+        });
+      }
+
+      return liveFetch(server, '/api/mcps', { method: 'GET' }).then(function (res) {
+        var rawInstances = Array.isArray(res.data && res.data.instances) ? res.data.instances : [];
+        var currentMcps = st ? st.getState().mcps : [];
+        var synced = [];
+        var seenIds = {};
+
+        rawInstances.forEach(function (raw) {
+          var existing = currentMcps.find(function (m) {
+            return m.serverId === server.id && (m.remoteId === raw.id || m.slug === raw.slug || m.id === raw.id);
+          });
+          var normalized = normalizeLiveMcp(server, raw, existing);
+          seenIds[normalized.id] = true;
+          if (existing && st) {
+            st.updateMcp(existing.id, normalized);
+          } else if (st) {
+            st.addMcp(normalized);
+          }
+          synced.push(normalized);
+        });
+
+        if (st) {
+          currentMcps.forEach(function (m) {
+            if (m.serverId === server.id && !seenIds[m.id]) {
+              st.deleteMcp(m.id);
+            }
+          });
+        }
+
+        logConsole('INFO', server.name, 'sync', '已从远端 Agent 同步 ' + synced.length + ' 个 MCP 实例', 'logs');
+        return { ok: true, instances: synced };
+      });
+    },
+
+    deployMcp: function (serverInput, payload, onStep) {
+      var server = resolveServer(serverInput);
+      var st = getStore();
+      var notifyStep = function (step) {
+        if (typeof onStep === 'function') {
+          try { onStep(step); } catch (e) {}
+        }
+      };
+
+      if (!server) {
+        return Promise.reject(new Error('请先选择有效的目标服务器节点'));
+      }
+      if (!payload || !String(payload.name || '').trim()) {
+        return Promise.reject(new Error('MCP 服务名称不能为空'));
+      }
+
+      var cleanName = String(payload.name).trim();
+      var slug = sanitizeSlug(payload.slug || cleanName);
+      var transport = payload.transport || (st ? st.getState().settings.defaultTransport : 'stdio');
+      var bridgeMode = payload.bridgeMode || (st ? st.getState().settings.defaultBridgeMode : 'auto-http');
+      var txId = 'tx-' + Date.now() + '-' + Math.random().toString(16).slice(2, 6);
+      var sourceLabel = payload.sourceLabel || payload.archiveName || cleanName;
+
+      if (isLiveMode()) {
+        return runLiveDeploy(server, payload, { cleanName: cleanName, slug: slug, transport: transport, bridgeMode: bridgeMode, txId: txId, sourceLabel: sourceLabel }, notifyStep);
+      }
+      return runMockDeploy(server, payload, { cleanName: cleanName, slug: slug, transport: transport, bridgeMode: bridgeMode, txId: txId, sourceLabel: sourceLabel }, notifyStep);
+    },
+
+    controlMcp: function (serverInput, mcpId, action) {
+      var server = resolveServer(serverInput);
+      var st = getStore();
+      var mcp = findStoredMcp(mcpId);
+      if (!server && mcp && st) {
+        server = st.getServerById(mcp.serverId);
+      }
+
+      if (!isLiveMode()) {
+        return sleep(260).then(function () {
+          if (!mcp) {
+            return { ok: false, error: '未找到目标 MCP 实例' };
+          }
+          var srvName = (server && server.name) || 'local';
+          if (action === 'delete') {
+            st.deleteMcp(mcp.id);
+            logConsole('WARN', srvName, 'lifecycle', '已卸载并移除 MCP 实例 ' + mcp.name, 'logs');
+            return { ok: true, deletedId: mcp.id };
+          }
+          if (action === 'stop') {
+            var stopped = st.updateMcp(mcp.id, {
+              status: 'stopped',
+              pid: null,
+              cpuPct: 0,
+              memoryMb: 0,
+              uptimeSec: 0,
+              p95LatencyMs: 0
+            });
+            st.appendMcpLog(mcp.id, { level: 'INFO', source: 'supervisor', message: 'Process stopped gracefully (SIGTERM, exit 0)' });
+            logConsole('INFO', srvName, 'lifecycle', '已停止 ' + mcp.name, 'logs');
+            return { ok: true, instance: stopped };
+          }
+          if (action === 'start' || action === 'restart') {
+            var newPid = 12000 + Math.floor(Math.random() * 38000);
+            var running = st.updateMcp(mcp.id, {
+              status: 'running',
+              pid: newPid,
+              cpuPct: Number((2.2 + Math.random() * 6.5).toFixed(1)),
+              memoryMb: 42 + Math.floor(Math.random() * 58),
+              uptimeSec: 2,
+              p95LatencyMs: 22 + Math.floor(Math.random() * 24),
+              lastError: null
+            });
+            st.appendMcpLog(mcp.id, {
+              level: 'INFO',
+              source: 'supervisor',
+              message: (action === 'restart' ? 'Restarted ' : 'Started ') + mcp.name + ' (PID ' + newPid + ') · bridge ready at ' + running.endpointUrl
+            });
+            logConsole('SUCCESS', srvName, 'lifecycle', (action === 'restart' ? '重启成功: ' : '启动成功: ') + mcp.name + ' (PID ' + newPid + ')', 'logs');
+            return { ok: true, instance: running };
+          }
+          return { ok: false, error: '不支持的操作: ' + action };
+        });
+      }
+
+      if (!server) {
+        return Promise.reject(new Error('无法确定 MCP 所属服务器'));
+      }
+      var remoteId = encodeURIComponent(getRemoteMcpId(mcpId));
+      if (action === 'delete') {
+        return liveFetch(server, '/api/mcps/' + remoteId, { method: 'DELETE' }).then(function () {
+          if (st && mcp) st.deleteMcp(mcp.id);
+          logConsole('WARN', server.name, 'lifecycle', '已从远端删除 MCP: ' + ((mcp && mcp.name) || mcpId), 'logs');
+          return { ok: true, deletedId: mcpId };
+        });
+      }
+      return liveFetch(server, '/api/mcps/' + remoteId + '/' + action, { method: 'POST' }).then(function (res) {
+        var inst = res.data && res.data.instance ? normalizeLiveMcp(server, res.data.instance, mcp) : null;
+        if (inst && st && mcp) {
+          st.updateMcp(mcp.id, inst);
+        }
+        logConsole('SUCCESS', server.name, 'lifecycle', '远端执行 ' + action + ' 成功: ' + ((mcp && mcp.name) || mcpId), 'logs');
+        return { ok: true, instance: inst || (mcp && st.getMcpById(mcp.id)) };
+      });
+    },
+
+    fetchMcpLogs: function (serverInput, mcpId) {
+      var server = resolveServer(serverInput);
+      var st = getStore();
+      var mcp = findStoredMcp(mcpId);
+      if (!server && mcp && st) {
+        server = st.getServerById(mcp.serverId);
+      }
+
+      if (!isLiveMode()) {
+        return sleep(140).then(function () {
+          if (!mcp) return [];
+          var logs = Array.isArray(mcp.logs) ? mcp.logs.slice() : [];
+          if (mcp.status === 'running') {
+            var hb = {
+              ts: nowTimeLabel(),
+              level: 'INFO',
+              source: 'bridge',
+              message: 'Health probe OK · endpoint ' + mcp.endpointUrl + ' (P95 ' + (mcp.p95LatencyMs || 28) + 'ms)'
+            };
+            st.appendMcpLog(mcp.id, hb);
+            logs.push(hb);
+          }
+          return logs;
+        });
+      }
+
+      if (!server) return Promise.resolve([]);
+      var remoteId = encodeURIComponent(getRemoteMcpId(mcpId));
+      return liveFetch(server, '/api/mcps/' + remoteId + '/logs?tail=200', { method: 'GET' }).then(function (res) {
+        var logs = Array.isArray(res.data && res.data.logs) ? res.data.logs : [];
+        if (st && mcp) {
+          st.updateMcp(mcp.id, { logs: logs });
+        }
+        return logs;
+      });
+    },
+
+    inspectMcp: function (serverInput, mcpId) {
+      var server = resolveServer(serverInput);
+      var st = getStore();
+      var mcp = findStoredMcp(mcpId);
+      if (!server && mcp && st) {
+        server = st.getServerById(mcp.serverId);
+      }
+
+      if (!isLiveMode()) {
+        return sleep(260).then(function () {
+          if (!mcp) {
+            return { ok: false, tools: [], resources: [], prompts: [], error: 'MCP 实例不存在' };
+          }
+          if (mcp.status === 'stopped') {
+            return { ok: false, tools: mcp.tools || [], resources: mcp.resources || [], prompts: mcp.prompts || [], error: '服务当前处于停止状态，请先启动再执行实时探测' };
+          }
+          logConsole('INFO', (server && server.name) || 'local', 'inspector', 'MCP initialize & tools/list 完成: ' + mcp.name + ' (' + (mcp.tools || []).length + ' tools)', 'logs');
+          return {
+            ok: true,
+            tools: mcp.tools || [],
+            resources: mcp.resources || [],
+            prompts: mcp.prompts || [],
+            serverInfo: { name: mcp.name, version: mcp.version, protocolVersion: '2025-03-26' }
+          };
+        });
+      }
+
+      if (!server) {
+        return Promise.reject(new Error('无法确定 MCP 所属服务器'));
+      }
+      var remoteId = encodeURIComponent(getRemoteMcpId(mcpId));
+      return liveFetch(server, '/api/mcps/' + remoteId + '/inspect', { method: 'POST' }).then(function (res) {
+        var data = res.data || {};
+        var tools = Array.isArray(data.tools) ? data.tools : [];
+        var resources = Array.isArray(data.resources) ? data.resources : [];
+        var prompts = Array.isArray(data.prompts) ? data.prompts : [];
+        if (st && mcp) {
+          st.updateMcp(mcp.id, {
+            tools: tools,
+            resources: resources,
+            prompts: prompts,
+            toolsCount: tools.length,
+            resourcesCount: resources.length,
+            promptsCount: prompts.length
+          });
+        }
+        logConsole('SUCCESS', server.name, 'inspector', '已实时刷新 ' + ((mcp && mcp.name) || mcpId) + ' 能力清单 (' + tools.length + ' tools)', 'logs');
+        return {
+          ok: true,
+          tools: tools,
+          resources: resources,
+          prompts: prompts,
+          serverInfo: data.serverInfo || null
+        };
+      });
+    },
+
+    callMcpTool: function (serverInput, mcpId, toolName, argsObj) {
+      var server = resolveServer(serverInput);
+      var st = getStore();
+      var mcp = findStoredMcp(mcpId);
+      if (!server && mcp && st) {
+        server = st.getServerById(mcp.serverId);
+      }
+
+      if (!isLiveMode()) {
+        var latencyMs = 22 + Math.floor(Math.random() * 64);
+        return sleep(Math.min(480, 140 + latencyMs * 2)).then(function () {
+          if (!mcp) {
+            return { ok: false, latencyMs: 0, error: '未找到 MCP 实例' };
+          }
+          if (mcp.status === 'stopped') {
+            return { ok: false, latencyMs: 0, error: 'MCP 服务未运行，请先启动服务' };
+          }
+          var result = synthesizeMockToolResult(server || { name: 'mock-node' }, mcp, toolName, argsObj);
+          var nextSpark = (Array.isArray(mcp.sparkline) ? mcp.sparkline.slice(-11) : []).concat([latencyMs]);
+          st.updateMcp(mcp.id, {
+            requests24h: (Number(mcp.requests24h) || 0) + 1,
+            p95LatencyMs: Math.round(((Number(mcp.p95LatencyMs) || latencyMs) * 0.7) + latencyMs * 0.3),
+            sparkline: nextSpark
+          });
+          st.appendMcpLog(mcp.id, {
+            level: 'INFO',
+            source: 'rpc',
+            message: 'tools/call ' + toolName + ' args=' + JSON.stringify(argsObj || {}) + ' -> 200 OK (' + latencyMs + 'ms)'
+          });
+          logConsole('INFO', (server && server.name) || 'mock', 'rpc', mcp.name + ' :: ' + toolName + '() -> OK (' + latencyMs + 'ms)', 'logs');
+          return { ok: true, latencyMs: latencyMs, result: result };
+        });
+      }
+
+      if (!server) {
+        return Promise.reject(new Error('无法确定 MCP 所属服务器'));
+      }
+      var remoteId = encodeURIComponent(getRemoteMcpId(mcpId));
+      return liveFetch(server, '/api/mcps/' + remoteId + '/call', {
+        method: 'POST',
+        body: { toolName: toolName, arguments: argsObj || {} }
+      }).then(function (res) {
+        var data = res.data || {};
+        var latencyMs = data.latencyMs !== undefined ? data.latencyMs : res.elapsed;
+        if (st && mcp) {
+          var nextSpark = (Array.isArray(mcp.sparkline) ? mcp.sparkline.slice(-11) : []).concat([latencyMs]);
+          st.updateMcp(mcp.id, {
+            requests24h: (Number(mcp.requests24h) || 0) + 1,
+            sparkline: nextSpark
+          });
+        }
+        logConsole('SUCCESS', server.name, 'rpc', ((mcp && mcp.name) || mcpId) + ' :: ' + toolName + '() -> ' + latencyMs + 'ms', 'logs');
+        return { ok: true, latencyMs: latencyMs, result: data.result !== undefined ? data.result : data };
+      });
+    },
+
+    generateBootstrapScript: function (serverInput, method) {
+      var server = resolveServer(serverInput) || {};
+      var bootMethod = method || server.bootstrapMethod || 'systemd';
+      var name = server.name || 'linux-node';
+      var host = server.host || '127.0.0.1';
+      var port = Number(server.gatewayPort) || 8443;
+      var proto = server.gatewayProtocol === 'http' ? 'http' : 'https';
+      var token = server.token || 'mcpr_live_replace_with_token';
+      var deployRoot = server.deployRoot || '/opt/mcp-relay';
+      var corsOrigin = server.corsEnabled !== false ? '*' : 'null';
+      var sshUser = server.sshUser || 'root';
+      var sshPort = Number(server.sshPort) || 22;
+
+      if (bootMethod === 'docker') {
+        return [
+          '# MCP Relay Agent — Docker 一键部署 (' + name + ')',
+          'docker rm -f mcp-relay-agent 2>/dev/null || true',
+          'docker run -d \\',
+          '  --name mcp-relay-agent \\',
+          '  --restart unless-stopped \\',
+          '  -p ' + port + ':' + port + ' \\',
+          '  -v ' + shellQuote(deployRoot) + ':' + shellQuote(deployRoot) + ' \\',
+          '  -e MCP_RELAY_NODE_NAME=' + shellQuote(name) + ' \\',
+          '  -e MCP_RELAY_PORT=' + port + ' \\',
+          '  -e MCP_RELAY_TOKEN=' + shellQuote(token) + ' \\',
+          '  -e MCP_RELAY_DEPLOY_ROOT=' + shellQuote(deployRoot) + ' \\',
+          '  -e MCP_RELAY_CORS_ORIGIN=' + shellQuote(corsOrigin) + ' \\',
+          '  node:22-alpine sh -c "mkdir -p ' + deployRoot + ' && npx -y mcp-relay-agent@latest"',
+          '',
+          '# 验证健康检查',
+          'curl -sk -H "Authorization: Bearer ' + token + '" ' + proto + '://' + host + ':' + port + '/api/health'
+        ].join('\n');
+      }
+
+      if (bootMethod === 'ssh-bridge') {
+        var st = getStore();
+        var bridgeUrl = (st && st.getState().settings.sshBridgeUrl) || 'http://127.0.0.1:17320';
+        var bridgePayload = JSON.stringify({
+          name: name,
+          host: host,
+          sshPort: sshPort,
+          sshUser: sshUser,
+          authType: server.authType || 'key',
+          gatewayPort: port,
+          deployRoot: deployRoot,
+          token: token,
+          corsOrigin: corsOrigin
+        }, null, 2);
+
+        return [
+          '# 方式 A：通过本机 Local SSH Bridge 自动安装并拉起 Agent (' + name + ')',
+          'curl -sS -X POST ' + shellQuote(bridgeUrl.replace(/\/+$/, '') + '/api/bootstrap') + ' \\',
+          '  -H "Content-Type: application/json" \\',
+          '  -d ' + shellQuote(bridgePayload),
+          '',
+          '# 方式 B：直接通过本机 SSH 隧道推送本仓库 agent/server.js 启动',
+          'scp -P ' + sshPort + ' ./agent/server.js ' + sshUser + '@' + host + ':' + deployRoot + '/server.js && \\',
+          'ssh -p ' + sshPort + ' ' + sshUser + '@' + host + ' \\',
+          '  "MCP_RELAY_PORT=' + port + ' MCP_RELAY_TOKEN=' + token + ' MCP_RELAY_DEPLOY_ROOT=' + deployRoot + ' MCP_RELAY_CORS_ORIGIN=' + corsOrigin + ' nohup node ' + deployRoot + '/server.js > ' + deployRoot + '/agent.log 2>&1 &"'
+        ].join('\n');
+      }
+
+      // Default: systemd Bash install script
+      return [
+        '#!/usr/bin/env bash',
+        'set -euo pipefail',
+        '# ==============================================================',
+        '# MCP Relay Agent Systemd Bootstrap — Node: ' + name,
+        '# ==============================================================',
+        'export MCP_RELAY_NODE_NAME=' + shellQuote(name),
+        'export MCP_RELAY_PORT=' + port,
+        'export MCP_RELAY_TOKEN=' + shellQuote(token),
+        'export MCP_RELAY_DEPLOY_ROOT=' + shellQuote(deployRoot),
+        'export MCP_RELAY_CORS_ORIGIN=' + shellQuote(corsOrigin),
+        '',
+        'sudo mkdir -p "$MCP_RELAY_DEPLOY_ROOT/instances" /etc/mcp-relay',
+        'cat <<EOF | sudo tee /etc/mcp-relay/agent.env >/dev/null',
+        'MCP_RELAY_NODE_NAME=' + name,
+        'MCP_RELAY_PORT=' + port,
+        'MCP_RELAY_TOKEN=' + token,
+        'MCP_RELAY_DEPLOY_ROOT=' + deployRoot,
+        'MCP_RELAY_CORS_ORIGIN=' + corsOrigin,
+        'EOF',
+        'sudo chmod 600 /etc/mcp-relay/agent.env',
+        '',
+        '# 注册 systemd 守护服务（假设 agent/server.js 已放置于 $MCP_RELAY_DEPLOY_ROOT/agent/server.js）',
+        'cat <<EOF | sudo tee /etc/systemd/system/mcp-relay-agent.service >/dev/null',
+        '[Unit]',
+        'Description=MCP Relay Remote Agent (' + name + ')',
+        'After=network-online.target',
+        'Wants=network-online.target',
+        '',
+        '[Service]',
+        'Type=simple',
+        'EnvironmentFile=/etc/mcp-relay/agent.env',
+        'WorkingDirectory=' + deployRoot,
+        'ExecStart=' + (server.nodePath || '/usr/bin/node') + ' ' + deployRoot + '/agent/server.js',
+        'Restart=always',
+        'RestartSec=3',
+        '',
+        '[Install]',
+        'WantedBy=multi-user.target',
+        'EOF',
+        '',
+        'sudo systemctl daemon-reload',
+        'sudo systemctl enable --now mcp-relay-agent.service',
+        'sleep 1',
+        'curl -fsSk -H "Authorization: Bearer $MCP_RELAY_TOKEN" ' + proto + '://127.0.0.1:' + port + '/api/health'
+      ].join('\n');
+    },
+
+    generateClientConfig: function (serverInput, mcp, clientType) {
+      var server = resolveServer(serverInput);
+      var st = getStore();
+      if (!server && mcp && st) {
+        server = st.getServerById(mcp.serverId);
+      }
+
+      var slug = sanitizeSlug((mcp && (mcp.slug || mcp.name)) || 'mcp-service');
+      var baseUrl = (mcp && mcp.endpointUrl) || getMcpExposedUrl(server, slug) || ('https://127.0.0.1:8443/mcp/' + slug);
+      var isSse = Boolean(mcp && (mcp.exposedProtocol === 'SSE' || mcp.exposedProtocol === 'stdio->SSE' || mcp.transport === 'sse'));
+      var endpointUrl = isSse && !/\/sse$/i.test(baseUrl) ? baseUrl + '/sse' : baseUrl;
+      var token = (server && server.token) || 'YOUR_MCP_RELAY_TOKEN';
+      var headers = { Authorization: 'Bearer ' + token };
+      var target = String(clientType || 'antigravity').toLowerCase();
+
+      var configObj;
+      if (target === 'claude') {
+        configObj = {
+          mcpServers: {}
+        };
+        configObj.mcpServers[slug] = {
+          type: isSse ? 'sse' : 'http',
+          url: endpointUrl,
+          headers: headers
+        };
+      } else if (target === 'cursor') {
+        configObj = {
+          mcpServers: {}
+        };
+        configObj.mcpServers[slug] = {
+          url: endpointUrl,
+          transport: isSse ? 'sse' : 'streamable-http',
+          headers: headers
+        };
+      } else if (target === 't3-code') {
+        configObj = {
+          mcpServers: {}
+        };
+        configObj.mcpServers[slug] = {
+          transport: isSse ? 'sse' : 'http',
+          url: endpointUrl,
+          headers: headers,
+          enabled: true
+        };
+      } else {
+        // Default: antigravity
+        configObj = {
+          mcpServers: {}
+        };
+        configObj.mcpServers[slug] = {
+          serverUrl: endpointUrl,
+          transport: isSse ? 'sse' : 'streamable-http',
+          headers: headers
+        };
+      }
+
+      return JSON.stringify(configObj, null, 2);
+    }
+  };
+
+  /* ---- Internal Mock & Live Pipelines ---- */
+
+  function runMockDiagnostics(server, notifyStep) {
+    var st = getStore();
+    var host = String(server.host || '').trim();
+    var isOffline = server.agentState === 'offline' && host === '45.77.109.22';
+    var isBare = server.agentState === 'bare';
+    var checks = [];
+
+    logConsole('INFO', server.name, 'diagnostics', '开始执行 5 阶段连通性诊断 -> ' + host + ':' + server.gatewayPort, 'diagnostics');
+
+    var tcpLatency = isOffline ? (Number(server.connectTimeoutMs) || 8000) : (6 + Math.floor(Math.random() * 14));
+    var sshLatency = 12 + Math.floor(Math.random() * 26);
+
+    return sleep(220).then(function () {
+      var step1 = isOffline
+        ? { id: 'tcp', label: 'TCP 网关可达性', status: 'fail', latencyMs: tcpLatency, detail: 'ETIMEDOUT: ' + host + ':' + server.gatewayPort + ' 无响应' }
+        : { id: 'tcp', label: 'TCP 网关可达性', status: 'pass', latencyMs: tcpLatency, detail: host + ':' + (isBare ? server.sshPort + ' SSH open' : server.gatewayPort + ' gateway open') };
+      checks.push(step1);
+      notifyStep(step1);
+      if (isOffline) {
+        var skipped = [
+          { id: 'ssh', label: 'SSH 协议握手与指纹', status: 'fail', latencyMs: 0, detail: '跳过：TCP 握手失败' },
+          { id: 'auth', label: 'Bearer Token 鉴权', status: 'fail', latencyMs: 0, detail: '跳过：网关不可达' },
+          { id: 'runtime', label: '远端运行时探测', status: 'fail', latencyMs: 0, detail: '跳过：节点离线' },
+          { id: 'daemon', label: 'MCP Relay Agent 就绪', status: 'fail', latencyMs: 0, detail: '远端 Agent 离线' }
+        ];
+        skipped.forEach(function (c) { checks.push(c); notifyStep(c); });
+        if (st && server.id) {
+          st.updateServer(server.id, {
+            agentState: 'offline',
+            latencyMs: null,
+            lastCheckedAt: new Date().toISOString(),
+            lastDiagnostics: checks
+          });
+        }
+        logConsole('ERROR', server.name, 'diagnostics', '诊断失败: ' + step1.detail, 'diagnostics');
+        return { ok: false, rttMs: null, checks: checks, agentState: 'offline', runtimes: server.runtimes || {} };
+      }
+
+      return sleep(240).then(function () {
+        var step2 = {
+          id: 'ssh',
+          label: 'SSH 协议握手与指纹',
+          status: 'pass',
+          latencyMs: sshLatency,
+          detail: server.bastionEnabled && server.bastionHost
+            ? ('Via bastion ' + server.bastionHost + ' · ED25519 verified')
+            : ('SSH ' + server.sshUser + '@' + host + ':' + server.sshPort + ' · ED25519 verified')
+        };
+        checks.push(step2);
+        notifyStep(step2);
+        return sleep(200);
+      }).then(function () {
+        var step3 = isBare
+          ? { id: 'auth', label: 'Bearer Token 鉴权', status: 'warn', latencyMs: 0, detail: '网关端口 :' + server.gatewayPort + ' 未监听，等待初始化' }
+          : { id: 'auth', label: 'Bearer Token 鉴权', status: 'pass', latencyMs: 4, detail: 'Bearer Token SHA256 鉴权通过' };
+        checks.push(step3);
+        notifyStep(step3);
+        return sleep(220);
+      }).then(function () {
+        var rt = Object.assign({ node: 'v22.11.0', python3: '3.12.3', uv: '0.5.14', docker: '27.3.1', bridge: isBare ? 'not_installed' : 'ready' }, server.runtimes || {});
+        var step4 = {
+          id: 'runtime',
+          label: '远端运行时探测',
+          status: 'pass',
+          latencyMs: 28,
+          detail: 'Node ' + (rt.node || 'v22.11') + ' · Python ' + (rt.python3 || '3.12') + (rt.uv ? ' · uv ' + rt.uv : '')
+        };
+        checks.push(step4);
+        notifyStep(step4);
+        return sleep(200).then(function () { return rt; });
+      }).then(function (rt) {
+        var step5 = isBare
+          ? { id: 'daemon', label: 'MCP Relay Agent 就绪', status: 'fail', latencyMs: 0, detail: '未检测到 mcp-relay-agent，请执行一键初始化' }
+          : { id: 'daemon', label: 'MCP Relay Agent 就绪', status: 'pass', latencyMs: 5, detail: 'agent v' + (server.agentVersion || '1.2.0') + ' · stdio-bridge active' };
+        checks.push(step5);
+        notifyStep(step5);
+
+        var nextAgentState = isBare ? 'bare' : 'ready';
+        var rttMs = sshLatency;
+        if (st && server.id) {
+          st.updateServer(server.id, {
+            agentState: nextAgentState,
+            agentVersion: isBare ? '' : (server.agentVersion || '1.2.0'),
+            latencyMs: rttMs,
+            runtimes: rt,
+            lastCheckedAt: new Date().toISOString(),
+            lastDiagnostics: checks
+          });
+        }
+        logConsole(
+          isBare ? 'WARN' : 'SUCCESS',
+          server.name,
+          'diagnostics',
+          isBare
+            ? ('SSH 可达 (' + rttMs + 'ms)，但 Agent 尚未安装，建议立即执行一键初始化')
+            : ('5/5 项检查通过 · RTT ' + rttMs + 'ms · Agent Ready'),
+          'diagnostics'
+        );
+        return { ok: !isBare, rttMs: rttMs, checks: checks, agentState: nextAgentState, runtimes: rt };
+      });
+    });
+  }
+
+  function runLiveDiagnostics(server, notifyStep) {
+    var st = getStore();
+    logConsole('INFO', server.name, 'diagnostics', 'Live Mode 正在探测 ' + getServerGatewayBaseUrl(server) + ' ...', 'diagnostics');
+
+    return liveFetch(server, '/api/diagnostics', { method: 'POST' })
+      .catch(function (err) {
+        if (err && err.status === 404) {
+          return liveFetch(server, '/api/health', { method: 'GET' }).then(function (hRes) {
+            var h = hRes.data || {};
+            return {
+              elapsed: hRes.elapsed,
+              data: {
+                ok: true,
+                rttMs: hRes.elapsed,
+                agentVersion: h.agentVersion || '1.2.0',
+                runtimes: h.runtimes || {},
+                diskFreeGb: h.diskFreeGb,
+                checks: [
+                  { id: 'tcp', label: 'TCP 网关可达性', status: 'pass', latencyMs: hRes.elapsed, detail: getServerGatewayBaseUrl(server) + ' reachable' },
+                  { id: 'auth', label: 'Bearer Token 鉴权', status: 'pass', latencyMs: 2, detail: 'Token accepted by /api/health' },
+                  { id: 'runtime', label: '远端运行时探测', status: 'pass', latencyMs: 8, detail: 'Node ' + ((h.runtimes && h.runtimes.node) || 'detected') },
+                  { id: 'daemon', label: 'MCP Relay Agent 就绪', status: 'pass', latencyMs: 2, detail: 'agent v' + (h.agentVersion || '1.2.0') }
+                ]
+              }
+            };
+          });
+        }
+        throw err;
+      })
+      .then(function (diagRes) {
+        return liveFetch(server, '/api/health', { method: 'GET' })
+          .catch(function () { return { data: {} }; })
+          .then(function (healthRes) {
+            var d = diagRes.data || {};
+            var h = healthRes.data || {};
+            var checks = Array.isArray(d.checks) ? d.checks : [];
+            checks.forEach(notifyStep);
+            var rttMs = d.rttMs !== undefined ? d.rttMs : diagRes.elapsed;
+            var runtimes = Object.assign({ bridge: 'ready' }, h.runtimes || d.runtimes || {});
+            var agentVersion = h.agentVersion || d.agentVersion || '1.2.0';
+            if (st && server.id) {
+              st.updateServer(server.id, {
+                agentState: 'ready',
+                agentVersion: agentVersion,
+                latencyMs: rttMs,
+                runtimes: runtimes,
+                diskFreeGb: h.diskFreeGb !== undefined ? h.diskFreeGb : server.diskFreeGb,
+                lastCheckedAt: new Date().toISOString(),
+                lastDiagnostics: checks
+              });
+            }
+            logConsole('SUCCESS', server.name, 'diagnostics', 'Live Agent 诊断通过 · RTT ' + rttMs + 'ms · v' + agentVersion, 'diagnostics');
+            return { ok: true, rttMs: rttMs, checks: checks, agentState: 'ready', runtimes: runtimes };
+          });
+      })
+      .catch(function (err) {
+        var isAuthErr = err && (err.status === 401 || err.status === 403);
+        var checks = isAuthErr
+          ? [
+              { id: 'tcp', label: 'TCP 网关可达性', status: 'pass', latencyMs: err.elapsed || 20, detail: getServerGatewayBaseUrl(server) + ' reachable' },
+              { id: 'auth', label: 'Bearer Token 鉴权', status: 'fail', latencyMs: 0, detail: '401/403 Token 校验失败，请检查密钥' }
+            ]
+          : [
+              { id: 'tcp', label: 'TCP 网关可达性', status: 'fail', latencyMs: 0, detail: err.message }
+            ];
+        checks.forEach(notifyStep);
+        if (st && server.id) {
+          st.updateServer(server.id, {
+            agentState: isAuthErr ? 'degraded' : 'offline',
+            latencyMs: isAuthErr ? (err.elapsed || 20) : null,
+            lastCheckedAt: new Date().toISOString(),
+            lastDiagnostics: checks
+          });
+        }
+        logConsole('ERROR', server.name, 'diagnostics', 'Live 诊断失败: ' + err.message, 'diagnostics');
+        return {
+          ok: false,
+          rttMs: null,
+          checks: checks,
+          agentState: isAuthErr ? 'degraded' : 'offline',
+          runtimes: server.runtimes || {},
+          error: err.message
+        };
+      });
+  }
+
+  function runMockBootstrap(server, method, notifyStep) {
+    var st = getStore();
+    var stages = [
+      { id: 'ssh', label: '建立 SSH 会话与权限校验', detail: 'Connected to ' + server.sshUser + '@' + server.host + ':' + server.sshPort },
+      { id: 'runtime', label: '检测远端 Node.js / Python / Docker 运行时', detail: 'Node v22.11.0 · Python 3.12.3 · uv 0.5.14 ready' },
+      { id: 'install', label: '部署 mcp-relay-agent (' + method + ')', detail: 'Installed agent v1.2.0 into ' + (server.deployRoot || '/opt/mcp-relay') },
+      { id: 'config', label: '写入网关密钥、端口与 CORS 策略', detail: 'Listening on :' + server.gatewayPort + ' (Bearer Token active)' },
+      { id: 'verify', label: '执行 /api/health 握手验证', detail: '200 OK · stdio-bridge initialized' }
+    ];
+
+    logConsole('INFO', server.name, 'bootstrap', '开始以 [' + method + '] 方式初始化节点 ' + server.host + ' ...', 'logs');
+
+    var chain = Promise.resolve();
+    stages.forEach(function (stage) {
+      chain = chain.then(function () {
+        notifyStep({ id: stage.id, label: stage.label, status: 'running', detail: '执行中...' });
+        return sleep(360).then(function () {
+          notifyStep({ id: stage.id, label: stage.label, status: 'done', detail: stage.detail });
+          logConsole('INFO', server.name, 'bootstrap', stage.label + ' — ' + stage.detail, 'logs');
+        });
+      });
+    });
+
+    return chain.then(function () {
+      var runtimes = {
+        node: (server.runtimes && server.runtimes.node) || 'v22.11.0',
+        python3: (server.runtimes && server.runtimes.python3) || '3.12.3',
+        uv: (server.runtimes && server.runtimes.uv) || '0.5.14',
+        docker: (server.runtimes && server.runtimes.docker) || '27.3.1',
+        bridge: 'ready'
+      };
+      var latency = server.latencyMs || (12 + Math.floor(Math.random() * 16));
+      var freshChecks = [
+        { id: 'tcp', label: 'TCP 网关可达性', status: 'pass', latencyMs: Math.max(4, Math.round(latency / 2)), detail: server.host + ':' + server.gatewayPort + ' open' },
+        { id: 'ssh', label: 'SSH 协议握手与指纹', status: 'pass', latencyMs: latency, detail: 'ED25519 verified' },
+        { id: 'auth', label: 'Bearer Token 鉴权', status: 'pass', latencyMs: 3, detail: 'Gateway token verified' },
+        { id: 'runtime', label: '远端运行时探测', status: 'pass', latencyMs: 26, detail: 'Node ' + runtimes.node + ' · Python ' + runtimes.python3 + ' · uv ' + runtimes.uv },
+        { id: 'daemon', label: 'MCP Relay Agent 就绪', status: 'pass', latencyMs: 4, detail: 'agent v1.2.0 (' + method + ') · stdio-bridge ready' }
+      ];
+
+      if (st && server.id) {
+        st.updateServer(server.id, {
+          agentState: 'ready',
+          agentVersion: '1.2.0',
+          bootstrapMethod: method,
+          latencyMs: latency,
+          runtimes: runtimes,
+          lastCheckedAt: new Date().toISOString(),
+          lastDiagnostics: freshChecks
+        });
+      }
+      logConsole('SUCCESS', server.name, 'bootstrap', '节点初始化完成！mcp-relay-agent v1.2.0 已就绪 (' + getServerGatewayBaseUrl(server) + ')', 'logs');
+      logConsole('SUCCESS', server.name, 'bootstrap', '节点状态已切换为 Agent Ready (RTT ' + latency + 'ms)', 'diagnostics');
+      return { ok: true, agentVersion: '1.2.0', runtimes: runtimes };
+    });
+  }
+
+  function runLiveBootstrap(server, method, notifyStep) {
+    var st = getStore();
+    notifyStep({ id: 'probe', label: '检测远端 Agent 健康接口', status: 'running', detail: getServerGatewayBaseUrl(server) + '/api/health' });
+
+    return liveFetch(server, '/api/health', { method: 'GET', timeoutMs: 4000 })
+      .then(function (res) {
+        var h = res.data || {};
+        var runtimes = Object.assign({ bridge: 'ready' }, h.runtimes || {});
+        notifyStep({ id: 'probe', label: '远端 Agent 已在线', status: 'done', detail: 'v' + (h.agentVersion || '1.2.0') + ' (' + res.elapsed + 'ms)' });
+        if (st && server.id) {
+          st.updateServer(server.id, {
+            agentState: 'ready',
+            agentVersion: h.agentVersion || '1.2.0',
+            bootstrapMethod: method,
+            latencyMs: res.elapsed,
+            runtimes: runtimes,
+            diskFreeGb: h.diskFreeGb !== undefined ? h.diskFreeGb : server.diskFreeGb,
+            lastCheckedAt: new Date().toISOString()
+          });
+        }
+        logConsole('SUCCESS', server.name, 'bootstrap', '已验证远端 Live Agent 就绪 (v' + (h.agentVersion || '1.2.0') + ')', 'logs');
+        return { ok: true, agentVersion: h.agentVersion || '1.2.0', runtimes: runtimes };
+      })
+      .catch(function () {
+        if (method === 'ssh-bridge') {
+          var bridgeUrl = (st && st.getState().settings.sshBridgeUrl) || 'http://127.0.0.1:17320';
+          notifyStep({ id: 'ssh-bridge', label: '调用本机 Local SSH Bridge', status: 'running', detail: bridgeUrl + '/api/bootstrap' });
+          return global.fetch(bridgeUrl.replace(/\/+$/, '') + '/api/bootstrap', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: server.name,
+              host: server.host,
+              sshPort: server.sshPort,
+              sshUser: server.sshUser,
+              authType: server.authType,
+              gatewayPort: server.gatewayPort,
+              deployRoot: server.deployRoot,
+              token: server.token,
+              corsEnabled: server.corsEnabled
+            })
+          }).then(function (res) {
+            if (!res.ok) throw new Error('Local SSH Bridge 返回 HTTP ' + res.status);
+            return res.json();
+          }).then(function () {
+            notifyStep({ id: 'ssh-bridge', label: 'SSH Bridge 安装完成', status: 'done', detail: '正在校验 /api/health...' });
+            return adapter.testServerConnection(server);
+          }).then(function (diag) {
+            if (!diag.ok) throw new Error('Agent 已部署但健康检查未通过，请查看防火墙配置');
+            return { ok: true, agentVersion: '1.2.0', runtimes: diag.runtimes };
+          });
+        }
+
+        var msg = '浏览器直连 Live Mode 无法直接发起原生 SSH；请复制下方 [' + method + '] 初始化脚本在目标服务器执行，执行完成后再次点击验证即可自动标记为 Agent Ready。';
+        notifyStep({ id: 'probe', label: '等待目标节点启动 Agent', status: 'fail', detail: msg });
+        logConsole('WARN', server.name, 'bootstrap', msg, 'logs');
+        throw new Error(msg);
+      });
+  }
+
+  function runMockDeploy(server, payload, meta, notifyStep) {
+    var st = getStore();
+    if (server.agentState === 'offline') {
+      var errOffline = new Error('目标节点 ' + server.name + ' 当前处于离线状态，无法部署');
+      logConsole('ERROR', server.name, 'deploy', errOffline.message, 'logs');
+      return Promise.reject(errOffline);
+    }
+    if (server.agentState === 'bare') {
+      var errBare = new Error('目标节点 ' + server.name + ' 尚未初始化 mcp-relay-agent，请先前往服务器配置页执行一键初始化');
+      logConsole('WARN', server.name, 'deploy', errBare.message, 'logs');
+      return Promise.reject(errBare);
+    }
+
+    var stepsOut = [];
+    var exposedProtocol = computeExposedProtocol(meta.transport, meta.bridgeMode);
+    var endpointUrl = getMcpExposedUrl(server, meta.slug);
+
+    logConsole('INFO', server.name, 'deploy', '开始部署 ' + meta.cleanName + ' (' + exposedProtocol + ') -> ' + server.name, 'logs');
+    if (st) {
+      st.upsertTransfer({
+        id: meta.txId,
+        name: meta.sourceLabel,
+        serverName: server.name,
+        progress: 8,
+        speed: '2.4 MB/s',
+        status: 'uploading'
+      });
+    }
+
+    var stepDefs = [
+      { id: 'validate', label: '打包与安全校验', ms: 260, detail: 'SHA256 校验通过 · ' + meta.sourceLabel, progress: 22 },
+      { id: 'extract', label: 'Agent 传输与解压工作目录', ms: 420, detail: '已写入 ' + (server.deployRoot || '/opt/mcp-relay') + '/instances/' + meta.slug, progress: 64 },
+      { id: 'install', label: '安装依赖与运行时校验', ms: 460, detail: (payload.command === 'uvx' || payload.command === 'python3') ? 'uv/python 虚拟环境就绪' : 'npm ci --omit=dev 完成', progress: 84 },
+      { id: 'start', label: '启动托管守护与协议桥接', ms: 340, detail: server.processManager + ' 守护已启动 · ' + exposedProtocol, progress: 96 },
+      { id: 'handshake', label: 'MCP Initialize 握手与工具发现', ms: 280, detail: 'Endpoint ' + endpointUrl + ' 就绪', progress: 100 }
+    ];
+
+    var chain = Promise.resolve();
+    stepDefs.forEach(function (def) {
+      chain = chain.then(function () {
+        notifyStep({ id: def.id, label: def.label, status: 'running', detail: '处理中...', progress: def.progress });
+        return sleep(def.ms).then(function () {
+          var completed = { id: def.id, label: def.label, status: 'done', durationMs: def.ms, detail: def.detail, progress: def.progress };
+          stepsOut.push(completed);
+          notifyStep(completed);
+          if (st) {
+            st.upsertTransfer({
+              id: meta.txId,
+              progress: def.progress,
+              speed: def.progress >= 100 ? '6.8 MB/s' : (3.2 + Math.random() * 5.4).toFixed(1) + ' MB/s',
+              status: def.progress >= 100 ? 'done' : 'uploading'
+            });
+          }
+          logConsole('INFO', server.name, 'deploy', '[' + def.id + '] ' + def.label + ' — ' + def.detail, 'logs');
+        });
+      });
+    });
+
+    return chain.then(function () {
+      var caps = generateDiscoveredCapabilities(payload);
+      var existing = st ? st.getState().mcps.find(function (m) {
+        return m.serverId === server.id && m.slug === meta.slug;
+      }) : null;
+
+      var parsedArgs = Array.isArray(payload.args)
+        ? payload.args
+        : (typeof payload.args === 'string' && payload.args.trim() ? payload.args.trim().split(/\s+/) : ['index.js']);
+
+      var mcpPatch = {
+        slug: meta.slug,
+        name: meta.cleanName,
+        version: payload.version || '1.0.0',
+        description: payload.description || ('托管于 ' + server.name + ' 的远程 MCP 服务'),
+        serverId: server.id,
+        status: 'running',
+        sourceType: payload.sourceType || 'files',
+        sourceLabel: meta.sourceLabel,
+        transport: meta.transport,
+        bridgeMode: meta.bridgeMode,
+        exposedProtocol: exposedProtocol,
+        endpointUrl: endpointUrl,
+        command: payload.command || 'node',
+        args: parsedArgs,
+        env: payload.env && typeof payload.env === 'object' ? payload.env : {},
+        processManager: payload.processManager || server.processManager || 'systemd',
+        autoRestart: payload.autoRestart !== undefined ? Boolean(payload.autoRestart) : true,
+        pid: 20000 + Math.floor(Math.random() * 29000),
+        tools: caps.tools,
+        resources: caps.resources,
+        prompts: caps.prompts,
+        toolsCount: caps.tools.length,
+        resourcesCount: caps.resources.length,
+        promptsCount: caps.prompts.length,
+        cpuPct: Number((1.8 + Math.random() * 4.5).toFixed(1)),
+        memoryMb: 36 + Math.floor(Math.random() * 42),
+        uptimeSec: 1,
+        requests24h: existing ? (existing.requests24h || 0) + 1 : 1,
+        p95LatencyMs: 20 + Math.floor(Math.random() * 22),
+        deployedAt: new Date().toISOString(),
+        lastError: null,
+        logs: [
+          { ts: nowTimeLabel(), level: 'INFO', source: 'deploy', message: 'Deployed ' + meta.sourceLabel + ' -> ' + (server.deployRoot || '/opt/mcp-relay') + '/instances/' + meta.slug },
+          { ts: nowTimeLabel(), level: 'INFO', source: 'bridge', message: exposedProtocol + ' gateway listening at ' + endpointUrl },
+          { ts: nowTimeLabel(), level: 'INFO', source: 'handshake', message: 'MCP initialize OK -> ' + caps.tools.length + ' tools, ' + caps.resources.length + ' resources discovered' }
+        ]
+      };
+
+      var instance = existing && st ? st.updateMcp(existing.id, mcpPatch) : (st ? st.addMcp(mcpPatch) : mcpPatch);
+      logConsole('SUCCESS', server.name, 'deploy', '部署成功: ' + instance.name + ' -> ' + instance.endpointUrl + ' (' + instance.toolsCount + ' tools)', 'logs');
+      return { ok: true, instance: instance, steps: stepsOut };
+    });
+  }
+
+  function runLiveDeploy(server, payload, meta, notifyStep) {
+    var st = getStore();
+    notifyStep({ id: 'validate', label: '打包与安全校验', status: 'done', detail: meta.sourceLabel, progress: 15 });
+    notifyStep({ id: 'extract', label: '上传至远端 Agent 并执行部署流水线', status: 'running', detail: getServerGatewayBaseUrl(server) + '/api/mcps/deploy', progress: 45 });
+
+    if (st) {
+      st.upsertTransfer({
+        id: meta.txId,
+        name: meta.sourceLabel,
+        serverName: server.name,
+        progress: 40,
+        speed: 'Streaming...',
+        status: 'uploading'
+      });
+    }
+
+    var body = {
+      name: meta.cleanName,
+      slug: meta.slug,
+      version: payload.version || '1.0.0',
+      description: payload.description || '',
+      sourceType: payload.sourceType || 'files',
+      files: Array.isArray(payload.files) ? payload.files : [],
+      archiveName: payload.archiveName || '',
+      archiveBase64: payload.archiveBase64 || '',
+      transport: meta.transport,
+      bridgeMode: meta.bridgeMode,
+      upstreamPort: Number(payload.upstreamPort) || 0,
+      command: payload.command || 'node',
+      args: Array.isArray(payload.args)
+        ? payload.args
+        : (typeof payload.args === 'string' && payload.args.trim() ? payload.args.trim().split(/\s+/) : []),
+      env: payload.env && typeof payload.env === 'object' ? payload.env : {},
+      installCmd: payload.installCmd || '',
+      autoRestart: payload.autoRestart !== undefined ? Boolean(payload.autoRestart) : true
+    };
+
+    logConsole('INFO', server.name, 'deploy', '正在通过 Live Agent 部署 ' + meta.cleanName + ' ...', 'logs');
+
+    return liveFetch(server, '/api/mcps/deploy', {
+      method: 'POST',
+      body: body,
+      timeoutMs: 120000
+    }).then(
+      function (res) {
+        var data = res.data || {};
+        var steps = Array.isArray(data.steps) ? data.steps : [];
+        steps.forEach(function (step) {
+          notifyStep(step);
+        });
+        var existing = st ? st.getState().mcps.find(function (m) {
+          return m.serverId === server.id && (m.slug === meta.slug || (data.instance && m.remoteId === data.instance.id));
+        }) : null;
+        var normalized = normalizeLiveMcp(server, data.instance || body, existing);
+        var saved = existing && st ? st.updateMcp(existing.id, normalized) : (st ? st.addMcp(normalized) : normalized);
+        if (st) {
+          st.upsertTransfer({ id: meta.txId, progress: 100, speed: 'Done', status: 'done' });
+        }
+        logConsole('SUCCESS', server.name, 'deploy', 'Live 部署成功: ' + saved.name + ' -> ' + saved.endpointUrl, 'logs');
+        return { ok: true, instance: saved, steps: steps };
+      },
+      function (err) {
+        notifyStep({ id: 'extract', label: '远端部署失败', status: 'fail', detail: err.message });
+        if (st) {
+          st.upsertTransfer({ id: meta.txId, status: 'error', speed: 'Failed' });
+        }
+        logConsole('ERROR', server.name, 'deploy', 'Live 部署失败 (' + meta.cleanName + '): ' + err.message, 'logs');
+        throw err;
+      }
+    );
+  }
+
+  global.MCPRelay.adapter = adapter;
+})(window);
