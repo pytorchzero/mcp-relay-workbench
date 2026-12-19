@@ -179,6 +179,115 @@
 
   /* ---- State Sanitization & Hydration ---- */
 
+  function sha256HexSync(message) {
+    function rotr(n, x) { return (x >>> n) | (x << (32 - n)); }
+    var K = [
+      0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+      0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+      0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+      0x983e5152,0xa831c66d,0xb00327c8,0xbef9a3f7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+      0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+      0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+      0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+      0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+    ];
+    // Fix K[27] constant (0xbf597fc7)
+    K[27] = 0xbf597fc7;
+    var bytes = [];
+    for (var i = 0; i < message.length; i++) {
+      var code = message.charCodeAt(i);
+      if (code < 0x80) bytes.push(code);
+      else if (code < 0x800) bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+      else if (code >= 0xd800 && code <= 0xdbff && i + 1 < message.length) {
+        var next = message.charCodeAt(++i);
+        var cp = 0x10000 + (((code & 0x3ff) << 10) | (next & 0x3ff));
+        bytes.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+      } else {
+        bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+      }
+    }
+    var bitLen = bytes.length * 8;
+    bytes.push(0x80);
+    while ((bytes.length % 64) !== 56) bytes.push(0);
+    for (var hi = 3; hi >= 0; hi--) bytes.push((Math.floor(bitLen / 0x100000000) >>> (hi * 8)) & 0xff);
+    for (var lo = 3; lo >= 0; lo--) bytes.push((bitLen >>> (lo * 8)) & 0xff);
+    var H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    var W = new Array(64);
+    for (var off = 0; off < bytes.length; off += 64) {
+      for (var t = 0; t < 16; t++) {
+        W[t] = (bytes[off + t * 4] << 24) | (bytes[off + t * 4 + 1] << 16) | (bytes[off + t * 4 + 2] << 8) | bytes[off + t * 4 + 3];
+      }
+      for (var t2 = 16; t2 < 64; t2++) {
+        var s0 = rotr(7, W[t2 - 15]) ^ rotr(18, W[t2 - 15]) ^ (W[t2 - 15] >>> 3);
+        var s1 = rotr(17, W[t2 - 2]) ^ rotr(19, W[t2 - 2]) ^ (W[t2 - 2] >>> 10);
+        W[t2] = (W[t2 - 16] + s0 + W[t2 - 7] + s1) | 0;
+      }
+      var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (var j = 0; j < 64; j++) {
+        var S1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
+        var ch = (e & f) ^ (~e & g);
+        var temp1 = (h + S1 + ch + K[j] + W[j]) | 0;
+        var S0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
+        var maj = (a & b) ^ (a & c) ^ (b & c);
+        var temp2 = (S0 + maj) | 0;
+        h = g; g = f; f = e; e = (d + temp1) | 0;
+        d = c; c = b; b = a; a = (temp1 + temp2) | 0;
+      }
+      H[0]=(H[0]+a)|0; H[1]=(H[1]+b)|0; H[2]=(H[2]+c)|0; H[3]=(H[3]+d)|0;
+      H[4]=(H[4]+e)|0; H[5]=(H[5]+f)|0; H[6]=(H[6]+g)|0; H[7]=(H[7]+h)|0;
+    }
+    return H.map(function (v) { return (v >>> 0).toString(16).padStart(8, '0'); }).join('');
+  }
+
+  function computeSkillHash(files) {
+    var sorted = (Array.isArray(files) ? files : []).map(function (f) {
+      return {
+        path: String(f.path || '').replace(/\\/g, '/'),
+        content: String(f.content || '').replace(/\r\n/g, '\n')
+      };
+    }).sort(function (a, b) {
+      return a.path < b.path ? -1 : (a.path > b.path ? 1 : 0);
+    });
+    var buf = '';
+    for (var i = 0; i < sorted.length; i++) {
+      buf += sorted[i].path + '\0' + sorted[i].content + '\n';
+    }
+    return sha256HexSync(buf).slice(0, 12);
+  }
+
+  function createSkillObject(partial) {
+    var p = partial || {};
+    var slug = sanitizeSlug(p.slug || p.name || 'my-skill');
+    var files = Array.isArray(p.files) && p.files.length > 0
+      ? p.files.map(function (f) {
+          return {
+            path: String(f.path || 'SKILL.md').replace(/\\/g, '/').replace(/^\/+/, ''),
+            content: String(f.content || ''),
+            encoding: f.encoding === 'base64' ? 'base64' : 'utf8'
+          };
+        })
+      : [{
+          path: 'SKILL.md',
+          encoding: 'utf8',
+          content: '---\nname: ' + slug + '\nversion: ' + (p.version || '1.0.0') + '\ndescription: ' + (p.description || 'Custom AI Skill') + '\n---\n\n# ' + (p.name || slug) + '\n'
+        }];
+    var totalBytes = 0;
+    for (var i = 0; i < files.length; i++) totalBytes += String(files[i].content || '').length;
+    return {
+      id: p.id || ('skill-' + slug + '-' + randomId('').slice(1, 5)),
+      slug: slug,
+      name: String(p.name || slug).trim() || slug,
+      version: String(p.version || '1.0.0').trim() || '1.0.0',
+      description: String(p.description || '').trim(),
+      tags: Array.isArray(p.tags) ? p.tags.map(function (t) { return String(t).trim(); }).filter(Boolean) : [],
+      files: files,
+      hash: computeSkillHash(files),
+      totalBytes: totalBytes,
+      updatedAt: p.updatedAt || new Date().toISOString(),
+      syncMap: p.syncMap && typeof p.syncMap === 'object' ? deepClone(p.syncMap) : {}
+    };
+  }
+
   function createCleanState() {
     if (global.MCPRelayMockData && typeof global.MCPRelayMockData.createEmptyState === 'function') {
       return global.MCPRelayMockData.createEmptyState();
@@ -188,6 +297,7 @@
       activeServerId: null,
       servers: [],
       mcps: [],
+      skills: [],
       console: { activeTab: 'logs', collapsed: true, logs: [], transfers: [], diagnostics: [] },
       settings: {
         themeVariant: 'obsidian',
@@ -238,6 +348,7 @@
       activeServerId: raw.activeServerId || null,
       servers: Array.isArray(raw.servers) ? raw.servers : base.servers,
       mcps: Array.isArray(raw.mcps) ? raw.mcps : base.mcps,
+      skills: Array.isArray(raw.skills) ? raw.skills : (base.skills || []),
       console: {
         activeTab: (raw.console && raw.console.activeTab) || 'logs',
         collapsed: raw.console && typeof raw.console.collapsed === 'boolean' ? raw.console.collapsed : base.console.collapsed,
@@ -675,6 +786,7 @@
         activeServerId: state.activeServerId,
         servers: deepClone(state.servers),
         mcps: deepClone(state.mcps),
+        skills: deepClone(state.skills || []),
         settings: deepClone(state.settings)
       };
 
@@ -717,14 +829,15 @@
       if (!parsed || typeof parsed !== 'object') {
         throw new Error('配置根对象不能为空');
       }
-      if (!Array.isArray(parsed.servers) && !Array.isArray(parsed.mcps) && (!parsed.settings || typeof parsed.settings !== 'object')) {
-        throw new Error('配置中缺少 servers、mcps 或 settings 字段');
+      if (!Array.isArray(parsed.servers) && !Array.isArray(parsed.mcps) && !Array.isArray(parsed.skills) && (!parsed.settings || typeof parsed.settings !== 'object')) {
+        throw new Error('配置中缺少 servers、mcps、skills 或 settings 字段');
       }
 
       var next = normalizeState({
         activeServerId: parsed.activeServerId || state.activeServerId,
         servers: Array.isArray(parsed.servers) ? parsed.servers.map(createServerObject) : state.servers,
         mcps: Array.isArray(parsed.mcps) ? parsed.mcps : state.mcps,
+        skills: Array.isArray(parsed.skills) ? parsed.skills.map(createSkillObject) : (state.skills || []),
         console: state.console,
         settings: Object.assign({}, state.settings, parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {})
       });
@@ -774,6 +887,64 @@
       notify();
       return state;
     },
+
+    addSkill: function (skillPartial) {
+      var created = createSkillObject(skillPartial);
+      if (!Array.isArray(state.skills)) state.skills = [];
+      var existingIdx = state.skills.findIndex(function (s) { return s.slug === created.slug; });
+      if (existingIdx !== -1) {
+        var prev = state.skills[existingIdx];
+        created.id = prev.id;
+        created.syncMap = Object.assign({}, prev.syncMap || {}, created.syncMap || {});
+        state.skills[existingIdx] = created;
+      } else {
+        state.skills.unshift(created);
+      }
+      notify();
+      return created;
+    },
+
+    updateSkill: function (skillId, patch) {
+      if (!Array.isArray(state.skills)) return null;
+      var idx = state.skills.findIndex(function (s) { return s.id === skillId || s.slug === skillId; });
+      if (idx === -1) return null;
+      var cur = state.skills[idx];
+      var merged = Object.assign({}, cur, patch || {});
+      if (patch && Array.isArray(patch.files)) {
+        merged.hash = computeSkillHash(patch.files);
+        var total = 0;
+        for (var i = 0; i < patch.files.length; i++) total += String(patch.files[i].content || '').length;
+        merged.totalBytes = total;
+      }
+      merged.updatedAt = new Date().toISOString();
+      state.skills[idx] = merged;
+      notify();
+      return merged;
+    },
+
+    deleteSkill: function (skillId) {
+      if (!Array.isArray(state.skills)) return;
+      state.skills = state.skills.filter(function (s) { return s.id !== skillId && s.slug !== skillId; });
+      notify();
+    },
+
+    upsertSkillSync: function (skillId, machineId, syncEntry) {
+      if (!Array.isArray(state.skills)) return null;
+      var idx = state.skills.findIndex(function (s) { return s.id === skillId || s.slug === skillId; });
+      if (idx === -1) return null;
+      var cur = state.skills[idx];
+      var nextMap = Object.assign({}, cur.syncMap || {});
+      if (syncEntry === null) {
+        delete nextMap[machineId];
+      } else {
+        nextMap[machineId] = Object.assign({}, nextMap[machineId] || {}, syncEntry);
+      }
+      state.skills[idx] = Object.assign({}, cur, { syncMap: nextMap });
+      notify();
+      return state.skills[idx];
+    },
+
+    computeSkillHash: computeSkillHash,
 
     resetDemoData: function () {
       return store.loadDemoData();

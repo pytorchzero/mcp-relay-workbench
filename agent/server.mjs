@@ -316,6 +316,282 @@ async function handlePutWorkbenchState(req, res, corsHeaders) {
   );
 }
 
+/* ============================================================================
+ * 6.5 Cross-Machine Skill Sync API (/api/skills*)
+ * ========================================================================== */
+
+const DEFAULT_SKILL_DIR = '~/.claude/skills';
+const SKILL_IGNORE_DIRS = new Set(['.git', 'node_modules', '.venv', '__pycache__', '.DS_Store']);
+
+function resolveSkillTargetDir(dirSpec) {
+  const raw = String(dirSpec || DEFAULT_SKILL_DIR).trim() || DEFAULT_SKILL_DIR;
+  if (raw.includes('\0')) throw new HttpError(400, 'Invalid targetDir');
+  if (raw === '~') return os.homedir();
+  if (raw.startsWith('~/') || raw.startsWith('~\\')) {
+    return path.resolve(os.homedir(), raw.slice(2));
+  }
+  return path.resolve(raw);
+}
+
+function normalizeSkillRelPath(relPath) {
+  const clean = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!clean || clean.includes('\0') || clean.split('/').some((seg) => seg === '..' || seg === '.')) {
+    throw new HttpError(400, `Unsafe relative skill file path: "${relPath}"`);
+  }
+  return clean;
+}
+
+function computeSkillFilesHash(files) {
+  const sorted = [...(files || [])]
+    .map((f) => ({
+      path: String(f.path || '').replace(/\\/g, '/'),
+      content: String(f.content || '').replace(/\r\n/g, '\n'),
+    }))
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const h = crypto.createHash('sha256');
+  for (const item of sorted) {
+    h.update(item.path);
+    h.update('\0');
+    h.update(item.content);
+    h.update('\n');
+  }
+  return h.digest('hex').slice(0, 12);
+}
+
+function parseSkillFrontmatter(mdText) {
+  const text = String(mdText || '');
+  const meta = { name: '', description: '', version: '1.0.0', tags: [] };
+  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (m) {
+    const lines = m[1].split(/\r?\n/);
+    for (const line of lines) {
+      const kv = line.match(/^([a-zA-Z0-9_-]+)\s*:\s*(.*)$/);
+      if (!kv) continue;
+      const k = kv[1].toLowerCase();
+      let v = kv[2].trim().replace(/^["']|["']$/g, '');
+      if (k === 'name' && v) meta.name = v;
+      else if (k === 'description' && v) meta.description = v;
+      else if (k === 'version' && v) meta.version = v;
+      else if (k === 'tags' && v) {
+        meta.tags = v
+          .replace(/^\[|\]$/g, '')
+          .split(',')
+          .map((t) => t.trim().replace(/^["']|["']$/g, ''))
+          .filter(Boolean);
+      }
+    }
+  }
+  return meta;
+}
+
+async function readSkillDirFiles(skillDir, maxTotalBytes = 5 * 1024 * 1024) {
+  const files = [];
+  let totalBytes = 0;
+
+  async function walk(curDir, relPrefix) {
+    const entries = await fsp.readdir(curDir, { withFileTypes: true });
+    for (const ent of entries) {
+      if (SKILL_IGNORE_DIRS.has(ent.name)) continue;
+      const full = path.join(curDir, ent.name);
+      const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
+      if (ent.isDirectory()) {
+        await walk(full, rel);
+      } else if (ent.isFile()) {
+        const stat = await fsp.stat(full);
+        if (totalBytes + stat.size > maxTotalBytes) continue;
+        const buf = await fsp.readFile(full);
+        const isBinary = buf.includes(0);
+        totalBytes += buf.length;
+        files.push({
+          path: rel,
+          content: isBinary ? buf.toString('base64') : buf.toString('utf8'),
+          encoding: isBinary ? 'base64' : 'utf8',
+          bytes: buf.length,
+        });
+      }
+    }
+  }
+
+  await walk(skillDir, '');
+  return { files, totalBytes };
+}
+
+async function handleListRemoteSkills(req, res, urlObj, corsHeaders) {
+  const targetDir = urlObj.searchParams.get('targetDir') || DEFAULT_SKILL_DIR;
+  const resolvedDir = resolveSkillTargetDir(targetDir);
+
+  let entries = [];
+  try {
+    entries = await fsp.readdir(resolvedDir, { withFileTypes: true });
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      sendJson(res, 200, { ok: true, targetDir, resolvedDir, exists: false, skills: [] }, corsHeaders);
+      return;
+    }
+    throw new HttpError(500, `Failed to scan skill directory: ${err.message}`);
+  }
+
+  const skills = [];
+  for (const ent of entries) {
+    if (!ent.isDirectory() || SKILL_IGNORE_DIRS.has(ent.name) || ent.name.startsWith('.')) continue;
+    const skillDir = path.join(resolvedDir, ent.name);
+    const skillMdPath = path.join(skillDir, 'SKILL.md');
+    let mdStat;
+    try {
+      mdStat = await fsp.stat(skillMdPath);
+      if (!mdStat.isFile()) continue;
+    } catch {
+      continue;
+    }
+    const { files, totalBytes } = await readSkillDirFiles(skillDir);
+    const mdFile = files.find((f) => f.path.toLowerCase() === 'skill.md');
+    const meta = parseSkillFrontmatter(mdFile ? mdFile.content : '');
+    const hash = computeSkillFilesHash(files);
+    skills.push({
+      slug: ent.name,
+      name: meta.name || ent.name,
+      version: meta.version || '1.0.0',
+      description: meta.description || '',
+      tags: meta.tags || [],
+      hash,
+      fileCount: files.length,
+      totalBytes,
+      updatedAt: mdStat.mtime.toISOString(),
+      filesMeta: files.map((f) => ({ path: f.path, bytes: f.bytes })),
+    });
+  }
+
+  sendJson(res, 200, { ok: true, targetDir, resolvedDir, exists: true, skills }, corsHeaders);
+}
+
+async function handlePushRemoteSkills(req, res, corsHeaders) {
+  const body = await readJsonBody(req, MAX_DEPLOY_BODY_BYTES);
+  const rawDirs = Array.isArray(body?.targetDirs) && body.targetDirs.length > 0
+    ? body.targetDirs
+    : [body?.targetDir || DEFAULT_SKILL_DIR];
+  const rawSkills = Array.isArray(body?.skills) ? body.skills : [];
+  if (rawSkills.length === 0) {
+    throw new HttpError(400, 'At least one skill is required in "skills"');
+  }
+
+  const results = [];
+  for (const dirSpec of rawDirs) {
+    const resolvedBase = resolveSkillTargetDir(dirSpec);
+    await fsp.mkdir(resolvedBase, { recursive: true });
+    const baseWithSep = resolvedBase.endsWith(path.sep) ? resolvedBase : resolvedBase + path.sep;
+
+    for (const sk of rawSkills) {
+      const slug = String(sk?.slug || '').trim().toLowerCase();
+      if (!SLUG_REGEX.test(slug)) {
+        throw new HttpError(400, `Invalid skill slug: "${slug}"`);
+      }
+      const files = Array.isArray(sk.files) ? sk.files : [];
+      if (files.length === 0) {
+        throw new HttpError(400, `Skill "${slug}" has no files to push`);
+      }
+
+      const skillDir = path.resolve(resolvedBase, slug);
+      if (!skillDir.startsWith(baseWithSep)) {
+        throw new HttpError(400, `Unsafe skill directory for slug "${slug}"`);
+      }
+      await fsp.mkdir(skillDir, { recursive: true });
+      const skillDirWithSep = skillDir.endsWith(path.sep) ? skillDir : skillDir + path.sep;
+
+      let written = 0;
+      for (const f of files) {
+        const rel = normalizeSkillRelPath(f.path);
+        const dest = path.resolve(skillDir, rel);
+        if (!dest.startsWith(skillDirWithSep)) {
+          throw new HttpError(400, `Path traversal rejected: "${rel}"`);
+        }
+        await fsp.mkdir(path.dirname(dest), { recursive: true });
+        if (f.encoding === 'base64') {
+          await fsp.writeFile(dest, Buffer.from(String(f.content || ''), 'base64'));
+        } else {
+          await fsp.writeFile(dest, String(f.content || ''), 'utf8');
+        }
+        written++;
+      }
+
+      const hash = computeSkillFilesHash(files);
+      results.push({
+        slug,
+        targetDir: dirSpec,
+        resolvedDir: skillDir,
+        hash,
+        filesWritten: written,
+        syncedAt: new Date().toISOString(),
+      });
+    }
+  }
+
+  sendJson(res, 200, { ok: true, results }, corsHeaders);
+}
+
+async function handlePullRemoteSkill(req, res, corsHeaders) {
+  const body = await readJsonBody(req, 64 * 1024);
+  const slug = String(body?.slug || '').trim();
+  const targetDir = body?.targetDir || DEFAULT_SKILL_DIR;
+  if (!SLUG_REGEX.test(slug)) {
+    throw new HttpError(400, `Invalid skill slug: "${slug}"`);
+  }
+  const resolvedBase = resolveSkillTargetDir(targetDir);
+  const baseWithSep = resolvedBase.endsWith(path.sep) ? resolvedBase : resolvedBase + path.sep;
+  const skillDir = path.resolve(resolvedBase, slug);
+  if (!skillDir.startsWith(baseWithSep)) {
+    throw new HttpError(400, 'Invalid skill path');
+  }
+
+  let stat;
+  try {
+    stat = await fsp.stat(skillDir);
+    if (!stat.isDirectory()) throw new Error('Not a directory');
+  } catch {
+    throw new HttpError(404, `Skill "${slug}" not found in ${targetDir}`);
+  }
+
+  const { files, totalBytes } = await readSkillDirFiles(skillDir);
+  const mdFile = files.find((f) => f.path.toLowerCase() === 'skill.md');
+  const meta = parseSkillFrontmatter(mdFile ? mdFile.content : '');
+  const hash = computeSkillFilesHash(files);
+
+  sendJson(
+    res,
+    200,
+    {
+      ok: true,
+      targetDir,
+      skill: {
+        slug,
+        name: meta.name || slug,
+        version: meta.version || '1.0.0',
+        description: meta.description || '',
+        tags: meta.tags || [],
+        hash,
+        totalBytes,
+        updatedAt: stat.mtime.toISOString(),
+        files: files.map((f) => ({ path: f.path, content: f.content, encoding: f.encoding })),
+      },
+    },
+    corsHeaders
+  );
+}
+
+async function handleDeleteRemoteSkill(req, res, slug, urlObj, corsHeaders) {
+  if (!SLUG_REGEX.test(slug)) {
+    throw new HttpError(400, `Invalid skill slug: "${slug}"`);
+  }
+  const targetDir = urlObj.searchParams.get('targetDir') || DEFAULT_SKILL_DIR;
+  const resolvedBase = resolveSkillTargetDir(targetDir);
+  const baseWithSep = resolvedBase.endsWith(path.sep) ? resolvedBase : resolvedBase + path.sep;
+  const skillDir = path.resolve(resolvedBase, slug);
+  if (!skillDir.startsWith(baseWithSep)) {
+    throw new HttpError(400, 'Unsafe skill path');
+  }
+  await fsp.rm(skillDir, { recursive: true, force: true });
+  sendJson(res, 200, { ok: true, deletedSlug: slug, targetDir }, corsHeaders);
+}
+
 async function ensureDirectoriesAndToken() {
   await fsp.mkdir(config.deployRoot, { recursive: true });
   await fsp.mkdir(INSTANCES_DIR, { recursive: true });
@@ -1972,6 +2248,23 @@ async function routeRequest(req, res) {
   }
   if (pathname === '/api/workbench/state' && req.method === 'PUT') {
     await handlePutWorkbenchState(req, res, corsHeaders);
+    return;
+  }
+  if (pathname === '/api/skills' && req.method === 'GET') {
+    await handleListRemoteSkills(req, res, urlObj, corsHeaders);
+    return;
+  }
+  if (pathname === '/api/skills/push' && req.method === 'POST') {
+    await handlePushRemoteSkills(req, res, corsHeaders);
+    return;
+  }
+  if (pathname === '/api/skills/pull' && req.method === 'POST') {
+    await handlePullRemoteSkill(req, res, corsHeaders);
+    return;
+  }
+  const skillDelMatch = pathname.match(/^\/api\/skills\/([^/]+)$/);
+  if (skillDelMatch && req.method === 'DELETE') {
+    await handleDeleteRemoteSkill(req, res, decodeURIComponent(skillDelMatch[1]), urlObj, corsHeaders);
     return;
   }
   if (pathname === '/api/mcps' && req.method === 'GET') {

@@ -1515,5 +1515,148 @@
     );
   }
 
+  /* ---- Cross-Machine Skill Sync APIs ---- */
+
+  adapter.listRemoteSkills = function (server, targetDir) {
+    if (!server) return Promise.reject(new Error('请先选择目标服务器节点'));
+    var dir = String(targetDir || '~/.claude/skills').trim() || '~/.claude/skills';
+    if (isLiveMode()) {
+      return liveFetch(server, '/api/skills?targetDir=' + encodeURIComponent(dir), { method: 'GET', timeoutMs: 12000 })
+        .then(function (res) {
+          var d = res.data || {};
+          return { ok: true, targetDir: d.targetDir || dir, resolvedDir: d.resolvedDir || dir, skills: Array.isArray(d.skills) ? d.skills : [] };
+        });
+    }
+    // Mock simulation based on store syncMap
+    return sleep(220).then(function () {
+      var st = getStore();
+      var all = (st && st.getState().skills) || [];
+      var list = [];
+      all.forEach(function (sk) {
+        var entry = sk.syncMap && sk.syncMap[server.id];
+        if (entry) {
+          list.push({
+            slug: sk.slug,
+            name: sk.name,
+            version: sk.version,
+            description: sk.description,
+            tags: sk.tags || [],
+            hash: entry.hash || sk.hash,
+            fileCount: (sk.files || []).length,
+            totalBytes: sk.totalBytes || 0,
+            updatedAt: entry.syncedAt || sk.updatedAt
+          });
+        }
+      });
+      return { ok: true, targetDir: dir, resolvedDir: '/root/' + dir.replace(/^~\/?/, ''), skills: list };
+    });
+  };
+
+  adapter.pushSkillsToServer = function (server, skills, targetDirs) {
+    if (!server) return Promise.reject(new Error('请先选择目标服务器节点'));
+    var list = Array.isArray(skills) ? skills : [skills];
+    var dirs = Array.isArray(targetDirs) && targetDirs.length > 0 ? targetDirs : ['~/.claude/skills'];
+    var st = getStore();
+
+    if (isLiveMode()) {
+      logConsole('INFO', server.name, 'skill-sync', '正在推送 ' + list.length + ' 个 Skill 至 ' + dirs.join(', ') + ' ...', 'logs');
+      return liveFetch(server, '/api/skills/push', {
+        method: 'POST',
+        body: {
+          targetDirs: dirs,
+          skills: list.map(function (sk) {
+            return { slug: sk.slug, files: sk.files || [] };
+          })
+        },
+        timeoutMs: 30000
+      }).then(function (res) {
+        var data = res.data || {};
+        var results = Array.isArray(data.results) ? data.results : [];
+        if (st && typeof st.upsertSkillSync === 'function') {
+          list.forEach(function (sk) {
+            var matched = results.find(function (r) { return r.slug === sk.slug; });
+            st.upsertSkillSync(sk.id, server.id, {
+              hash: (matched && matched.hash) || sk.hash,
+              targetDirs: dirs.slice(),
+              syncedAt: (matched && matched.syncedAt) || new Date().toISOString()
+            });
+          });
+        }
+        logConsole('SUCCESS', server.name, 'skill-sync', '已推送 ' + list.length + ' 个 Skill 至 ' + server.name + ' (' + dirs.length + ' 个目标目录)', 'logs');
+        return { ok: true, results: results };
+      });
+    }
+
+    return sleep(360).then(function () {
+      var nowIso = new Date().toISOString();
+      var results = [];
+      list.forEach(function (sk) {
+        if (st && typeof st.upsertSkillSync === 'function') {
+          st.upsertSkillSync(sk.id, server.id, { hash: sk.hash, targetDirs: dirs.slice(), syncedAt: nowIso });
+        }
+        dirs.forEach(function (d) {
+          results.push({ slug: sk.slug, targetDir: d, hash: sk.hash, filesWritten: (sk.files || []).length, syncedAt: nowIso });
+        });
+      });
+      logConsole('SUCCESS', server.name, 'skill-sync', '[Mock] 已推送 ' + list.length + ' 个 Skill 至 ' + server.name + ' (' + dirs.join(', ') + ')', 'logs');
+      return { ok: true, results: results };
+    });
+  };
+
+  adapter.pullSkillFromServer = function (server, slug, targetDir) {
+    if (!server) return Promise.reject(new Error('请先选择目标服务器节点'));
+    var dir = String(targetDir || '~/.claude/skills').trim() || '~/.claude/skills';
+    var st = getStore();
+    if (isLiveMode()) {
+      return liveFetch(server, '/api/skills/pull', {
+        method: 'POST',
+        body: { slug: slug, targetDir: dir },
+        timeoutMs: 20000
+      }).then(function (res) {
+        var sk = res.data && res.data.skill;
+        if (!sk) throw new Error('远端未返回 Skill 内容');
+        var saved = st && typeof st.addSkill === 'function' ? st.addSkill(sk) : sk;
+        if (st && typeof st.upsertSkillSync === 'function') {
+          st.upsertSkillSync(saved.id, server.id, { hash: saved.hash, targetDirs: [dir], syncedAt: new Date().toISOString() });
+        }
+        logConsole('SUCCESS', server.name, 'skill-sync', '已从 ' + server.name + ' 拉取 Skill: ' + saved.slug, 'logs');
+        return { ok: true, skill: saved };
+      });
+    }
+
+    return sleep(260).then(function () {
+      var existing = st && st.getState().skills.find(function (s) { return s.slug === slug; });
+      if (!existing) throw new Error('Mock 节点上未找到 Skill: ' + slug);
+      if (st && typeof st.upsertSkillSync === 'function') {
+        st.upsertSkillSync(existing.id, server.id, { hash: existing.hash, targetDirs: [dir], syncedAt: new Date().toISOString() });
+      }
+      logConsole('SUCCESS', server.name, 'skill-sync', '[Mock] 已拉取 Skill: ' + slug, 'logs');
+      return { ok: true, skill: existing };
+    });
+  };
+
+  adapter.deleteRemoteSkill = function (server, slug, targetDir) {
+    if (!server) return Promise.reject(new Error('请先选择目标服务器节点'));
+    var dir = String(targetDir || '~/.claude/skills').trim() || '~/.claude/skills';
+    var st = getStore();
+    if (isLiveMode()) {
+      return liveFetch(server, '/api/skills/' + encodeURIComponent(slug) + '?targetDir=' + encodeURIComponent(dir), {
+        method: 'DELETE',
+        timeoutMs: 12000
+      }).then(function () {
+        if (st && typeof st.upsertSkillSync === 'function') {
+          st.upsertSkillSync(slug, server.id, null);
+        }
+        return { ok: true, deletedSlug: slug };
+      });
+    }
+    return sleep(200).then(function () {
+      if (st && typeof st.upsertSkillSync === 'function') {
+        st.upsertSkillSync(slug, server.id, null);
+      }
+      return { ok: true, deletedSlug: slug };
+    });
+  };
+
   global.MCPRelay.adapter = adapter;
 })(window);

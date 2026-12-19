@@ -30,7 +30,9 @@
     ignorePatterns: '.git, node_modules, .venv, __pycache__, .DS_Store',
     // Security
     maskSecretsByDefault: true,
-    autoLockMinutes: 0
+    autoLockMinutes: 0,
+    // Skill Sync Defaults
+    skillTargetDirs: ['~/.claude/skills', '~/.codex/skills', '~/.agents/skills']
   };
 
   function isoAgo(minutesAgo) {
@@ -987,6 +989,110 @@
     };
   }
 
+  function createDefaultSkills() {
+    return [
+      {
+        id: 'skill-code-review-pro',
+        slug: 'code-review-pro',
+        name: 'code-review-pro',
+        version: '1.4.2',
+        description: '自动化 PR 代码审查、安全漏洞扫描与架构异味检查规范，支持 TypeScript、Go 与 Python。',
+        tags: ['review', 'security'],
+        files: [
+          {
+            path: 'SKILL.md',
+            encoding: 'utf8',
+            content: '---\nname: code-review-pro\nversion: 1.4.2\ndescription: 自动化 PR 代码审查、安全漏洞扫描与架构异味检查规范\ntags: [review, security]\n---\n\n# Code Review Pro\n\n## 检查清单\n1. 优先排查权限绕过、注入、路径穿越与密钥硬编码。\n2. 检查边界空值、并发竞态与资源泄漏。\n3. 给出精确到行号的最小修复建议，不堆砌风格噪音。\n'
+          },
+          {
+            path: 'scripts/check-secrets.sh',
+            encoding: 'utf8',
+            content: '#!/usr/bin/env bash\nset -euo pipefail\ngit diff --cached | grep -E "PRIVATE KEY|ghp_|AKIA" && exit 1 || echo "Clean"\n'
+          },
+          {
+            path: 'references/owasp-top10.md',
+            encoding: 'utf8',
+            content: '# OWASP Quick Checklist\n- Broken Access Control\n- Injection & Path Traversal\n- SSRF & Unsafe Deserialization\n'
+          }
+        ],
+        hash: 'demo-cr-142',
+        totalBytes: 612,
+        updatedAt: isoAgo(18),
+        syncMap: {
+          'srv-prod-hk-01': { hash: 'demo-cr-142', targetDirs: ['~/.claude/skills', '~/.codex/skills'], syncedAt: isoAgo(15) },
+          'srv-gpu-lab-sg': { hash: 'demo-cr-142', targetDirs: ['~/.claude/skills'], syncedAt: isoAgo(12) }
+        }
+      },
+      {
+        id: 'skill-docker-ops-helper',
+        slug: 'docker-ops-helper',
+        name: 'docker-ops-helper',
+        version: '2.1.0',
+        description: '多阶段 Dockerfile 体积瘦身、Compose 生产编排检查与容器健康探针排错指南。',
+        tags: ['devops', 'docker'],
+        files: [
+          {
+            path: 'SKILL.md',
+            encoding: 'utf8',
+            content: '---\nname: docker-ops-helper\nversion: 2.1.0\ndescription: 多阶段 Dockerfile 优化建议与 Compose 容器排错指南\ntags: [devops, docker]\n---\n\n# Docker Ops Helper\n\n## 优化原则\n- 使用多阶段构建与 alpine/distroless 基础镜像。\n- 非 root 用户运行进程并配置 HEALTHCHECK。\n- 合理排序 COPY package.json 以最大化层缓存。\n'
+          },
+          {
+            path: 'scripts/audit-image.sh',
+            encoding: 'utf8',
+            content: '#!/usr/bin/env bash\ndocker history --no-trunc "$1" | head -n 20\n'
+          }
+        ],
+        hash: 'demo-dk-210',
+        totalBytes: 420,
+        updatedAt: isoAgo(45),
+        syncMap: {
+          'srv-prod-hk-01': { hash: 'demo-dk-210', targetDirs: ['~/.claude/skills'], syncedAt: isoAgo(40) },
+          'srv-gpu-lab-sg': { hash: 'old-hash-001', targetDirs: ['~/.claude/skills'], syncedAt: isoAgo(240) }
+        }
+      },
+      {
+        id: 'skill-git-release-flow',
+        slug: 'git-release-flow',
+        name: 'git-release-flow',
+        version: '1.2.5',
+        description: '语义化版本自动递增、Conventional Commits 校验与多仓库 Changelog 自动生成工作流。',
+        tags: ['git', 'release'],
+        files: [
+          {
+            path: 'SKILL.md',
+            encoding: 'utf8',
+            content: '---\nname: git-release-flow\nversion: 1.2.5\ndescription: 语义化版本发布与 Changelog 自动生成规范\ntags: [git, release]\n---\n\n# Git Release Flow\n\n1. 验证工作区干净且测试全绿。\n2. 依据 feat / fix / BREAKING CHANGE 计算下一个 semver。\n3. 生成分组 Changelog 并打 annotated tag。\n'
+          }
+        ],
+        hash: 'demo-gr-125',
+        totalBytes: 285,
+        updatedAt: isoAgo(120),
+        syncMap: {
+          'srv-prod-hk-01': { hash: 'demo-gr-125', targetDirs: ['~/.claude/skills', '~/.agents/skills'], syncedAt: isoAgo(110) }
+        }
+      },
+      {
+        id: 'skill-sql-tuning-guide',
+        slug: 'sql-tuning-guide',
+        name: 'sql-tuning-guide',
+        version: '1.0.4',
+        description: 'PostgreSQL / MySQL 执行计划 EXPLAIN ANALYZE 深度解析与复合索引命中率调优准则。',
+        tags: ['database', 'performance'],
+        files: [
+          {
+            path: 'SKILL.md',
+            encoding: 'utf8',
+            content: '---\nname: sql-tuning-guide\nversion: 1.0.4\ndescription: PostgreSQL 执行计划 EXPLAIN ANALYZE 深度解析与索引调优\ntags: [database, performance]\n---\n\n# SQL Tuning Guide\n\n- 优先分析 Seq Scan、Hash Join 溢出与行数估算偏差。\n- 按等值列在前、范围列在后设计复合索引。\n'
+          }
+        ],
+        hash: 'demo-sq-104',
+        totalBytes: 260,
+        updatedAt: isoAgo(300),
+        syncMap: {}
+      }
+    ];
+  }
+
   function createEmptyState() {
     var settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
     settings.connectionMode = 'live';
@@ -995,6 +1101,7 @@
       activeServerId: null,
       servers: [],
       mcps: [],
+      skills: [],
       console: {
         activeTab: 'logs',
         collapsed: true,
@@ -1014,6 +1121,7 @@
       activeServerId: 'srv-prod-hk-01',
       servers: createDefaultServers(),
       mcps: createDefaultMcps(),
+      skills: createDefaultSkills(),
       console: createDefaultConsole(),
       settings: settings
     };
@@ -1023,6 +1131,7 @@
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     createDefaultServers: createDefaultServers,
     createDefaultMcps: createDefaultMcps,
+    createDefaultSkills: createDefaultSkills,
     createDefaultConsole: createDefaultConsole,
     createEmptyState: createEmptyState,
     createDemoState: createDemoState,

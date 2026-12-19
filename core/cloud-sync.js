@@ -102,12 +102,13 @@
 
   function extractSyncPayload(state) {
     if (!state || typeof state !== 'object') {
-      return { activeServerId: null, servers: [], mcps: [], settings: {} };
+      return { activeServerId: null, servers: [], mcps: [], skills: [], settings: {} };
     }
     return {
       activeServerId: state.activeServerId || null,
       servers: Array.isArray(state.servers) ? state.servers : [],
       mcps: Array.isArray(state.mcps) ? state.mcps : [],
+      skills: Array.isArray(state.skills) ? state.skills : [],
       settings: state.settings && typeof state.settings === 'object' ? state.settings : {}
     };
   }
