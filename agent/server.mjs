@@ -101,7 +101,180 @@ if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) {
 const CONFIG_FILE = path.join(config.deployRoot, 'agent-config.json');
 const REGISTRY_FILE = path.join(config.deployRoot, 'registry.json');
 const WORKBENCH_STATE_FILE = path.join(config.deployRoot, 'workbench-state.json');
+const CRON_JOBS_FILE = path.join(config.deployRoot, 'cron-jobs.json');
 const INSTANCES_DIR = path.join(config.deployRoot, 'instances');
+const MAX_AUDIT_EVENTS = 500;
+const MAX_OPS_FILE_BYTES = 512 * 1024; // 512 KB
+
+/* ============================================================================
+ * 1.5 Audit Ring Buffer & Shared Safe-Path Helpers
+ * ========================================================================== */
+
+/** @type {Array<{ id: string, ts: string, nodeId: string, type: string, actor: string, target: string, status: string, latencyMs: number, detail: string }>} */
+const auditLog = [];
+
+function recordAudit({ type, actor, target, status = 'ok', latencyMs = 0, detail = '' }) {
+  const normalizedStatus = ['ok', 'warn', 'error'].includes(status) ? status : 'ok';
+  const ev = {
+    id: `aud_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
+    ts: new Date().toISOString(),
+    nodeId: config.nodeId,
+    type: String(type || 'lifecycle'),
+    actor: String(actor || 'api'),
+    target: String(target || ''),
+    status: normalizedStatus,
+    latencyMs: Number.isFinite(Number(latencyMs)) ? Math.max(0, Math.round(Number(latencyMs))) : 0,
+    detail: String(detail || '').slice(0, 600),
+  };
+  auditLog.unshift(ev);
+  if (auditLog.length > MAX_AUDIT_EVENTS) {
+    auditLog.length = MAX_AUDIT_EVENTS;
+  }
+  return ev;
+}
+
+function getClientIp(req) {
+  const xf = req?.headers?.['x-forwarded-for'];
+  if (typeof xf === 'string' && xf.trim()) {
+    return xf.split(',')[0].trim();
+  }
+  return req?.socket?.remoteAddress || 'unknown';
+}
+
+function getRequestActor(req, urlObj = null) {
+  const token = extractRequestToken(req, urlObj, true);
+  const sess = verifySessionToken(token);
+  if (sess && sess.u) return `session:${sess.u}`;
+  const ip = getClientIp(req);
+  return token ? `bearer@${ip}` : `anon@${ip}`;
+}
+
+function expandHomePath(rawPath) {
+  if (typeof rawPath !== 'string') {
+    throw new HttpError(400, 'Path must be a string');
+  }
+  if (rawPath.includes('\0')) {
+    throw new HttpError(400, 'Path contains illegal null byte');
+  }
+  const trimmed = rawPath.trim();
+  if (!trimmed) {
+    throw new HttpError(400, 'Path cannot be empty');
+  }
+  if (trimmed === '~') return os.homedir();
+  if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
+    return path.join(os.homedir(), trimmed.slice(2));
+  }
+  return trimmed;
+}
+
+function hasTraversalSegment(rawPath) {
+  const normalized = String(rawPath || '').replace(/\\/g, '/');
+  return normalized.split('/').some((seg) => seg === '..');
+}
+
+function isPathInside(candidate, rootDir) {
+  const resolvedCand = path.resolve(candidate);
+  const resolvedRoot = path.resolve(rootDir);
+  const normCand = process.platform === 'win32' ? resolvedCand.toLowerCase() : resolvedCand;
+  const normRoot = process.platform === 'win32' ? resolvedRoot.toLowerCase() : resolvedRoot;
+  if (normCand === normRoot) return true;
+  const rootWithSep = normRoot.endsWith(path.sep) ? normRoot : normRoot + path.sep;
+  return normCand.startsWith(rootWithSep);
+}
+
+function isForbiddenSensitivePath(resolvedPath) {
+  const normalized = path.resolve(resolvedPath).replace(/\\/g, '/');
+  const segments = normalized.split('/').filter(Boolean).map((s) => s.toLowerCase());
+  if (segments.includes('.ssh')) return true;
+  if (process.platform !== 'win32') {
+    const blockedPrefixes = ['/etc', '/usr', '/bin', '/sbin', '/boot', '/proc', '/sys', '/dev', '/lib', '/lib64'];
+    for (const pfx of blockedPrefixes) {
+      if (normalized === pfx || normalized.startsWith(pfx + '/')) return true;
+    }
+  } else {
+    const lower = normalized.toLowerCase();
+    if (/^[a-z]:\/windows(\/|$)/.test(lower)) return true;
+  }
+  return false;
+}
+
+async function resolveRealpathNearest(targetPath) {
+  const resolved = path.resolve(targetPath);
+  const tail = [];
+  let cur = resolved;
+  while (true) {
+    try {
+      const real = await fsp.realpath(cur);
+      return tail.length > 0 ? path.join(real, ...tail.reverse()) : real;
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur) return resolved;
+      tail.push(path.basename(cur));
+      cur = parent;
+    }
+  }
+}
+
+async function resolveAllowedPath(rawPath, allowedRoots, defaultBase = null) {
+  if (typeof rawPath !== 'string' || !rawPath.trim()) {
+    throw new HttpError(400, 'Path is required');
+  }
+  if (rawPath.includes('\0')) {
+    throw new HttpError(400, 'Path contains illegal null byte');
+  }
+  if (hasTraversalSegment(rawPath)) {
+    throw new HttpError(400, `Path traversal ("..") is forbidden: ${rawPath}`);
+  }
+
+  const expanded = expandHomePath(rawPath);
+  const resolved = path.isAbsolute(expanded)
+    ? path.resolve(expanded)
+    : path.resolve(defaultBase || config.deployRoot, expanded);
+
+  if (isForbiddenSensitivePath(resolved)) {
+    throw new HttpError(403, `Access to restricted path is forbidden: ${rawPath}`);
+  }
+  if (!allowedRoots.some((root) => isPathInside(resolved, root))) {
+    throw new HttpError(403, `Path is outside allowed directories: ${rawPath}`);
+  }
+
+  const realCandidate = await resolveRealpathNearest(resolved);
+  const realRoots = await Promise.all(
+    allowedRoots.map((root) => fsp.realpath(root).catch(() => path.resolve(root)))
+  );
+  if (isForbiddenSensitivePath(realCandidate)) {
+    throw new HttpError(403, `Resolved path enters restricted directory: ${rawPath}`);
+  }
+  if (!realRoots.some((root) => isPathInside(realCandidate, root))) {
+    throw new HttpError(403, `Resolved symlink escapes allowed directories: ${rawPath}`);
+  }
+
+  return resolved;
+}
+
+async function writeTextFileAtomic(destPath, content) {
+  const text = String(content ?? '');
+  const dir = path.dirname(destPath);
+  await fsp.mkdir(dir, { recursive: true });
+  const tmpPath = `${destPath}.${process.pid}.${Date.now()}.${crypto.randomBytes(3).toString('hex')}.tmp`;
+  try {
+    await fsp.writeFile(tmpPath, text, 'utf8');
+    try {
+      await fsp.rename(tmpPath, destPath);
+    } catch (renameErr) {
+      await fsp.unlink(tmpPath).catch(() => {});
+      if (process.platform === 'win32' || ['EPERM', 'EACCES', 'EXDEV'].includes(renameErr?.code)) {
+        await fsp.writeFile(destPath, text, 'utf8');
+      } else {
+        throw renameErr;
+      }
+    }
+  } catch (err) {
+    await fsp.unlink(tmpPath).catch(() => {});
+    throw err;
+  }
+  return Buffer.byteLength(text, 'utf8');
+}
 
 const STATIC_MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -252,6 +425,14 @@ async function handleAuthLogin(req, res, corsHeaders) {
 
   if (!userOk || !passOk) {
     bucket.count += 1;
+    recordAudit({
+      type: 'auth_fail',
+      actor: username || ip,
+      target: 'POST /api/auth/login',
+      status: 'error',
+      latencyMs: 0,
+      detail: `Failed login attempt from ${ip}`,
+    });
     sendJson(res, 401, { ok: false, error: '账号或密码错误' }, corsHeaders);
     return;
   }
@@ -465,6 +646,7 @@ async function handleListRemoteSkills(req, res, urlObj, corsHeaders) {
 }
 
 async function handlePushRemoteSkills(req, res, corsHeaders) {
+  const startMs = Date.now();
   const body = await readJsonBody(req, MAX_DEPLOY_BODY_BYTES);
   const rawDirs = Array.isArray(body?.targetDirs) && body.targetDirs.length > 0
     ? body.targetDirs
@@ -524,6 +706,16 @@ async function handlePushRemoteSkills(req, res, corsHeaders) {
       });
     }
   }
+
+  const pushedSlugs = [...new Set(results.map((r) => r.slug))].join(', ');
+  recordAudit({
+    type: 'skill_sync',
+    actor: getRequestActor(req),
+    target: pushedSlugs || 'skills',
+    status: 'ok',
+    latencyMs: Math.max(1, Date.now() - startMs),
+    detail: `Pushed ${rawSkills.length} skill(s) to ${rawDirs.join(', ')} (${results.length} target write(s))`,
+  });
 
   sendJson(res, 200, { ok: true, results }, corsHeaders);
 }
@@ -1551,6 +1743,7 @@ function sanitizeEnvInput(rawEnv) {
 }
 
 async function handleDeployMcp(req, res, corsHeaders) {
+  const deployStartMs = Date.now();
   const body = await readJsonBody(req, MAX_DEPLOY_BODY_BYTES);
   const steps = [];
 
@@ -1749,6 +1942,15 @@ async function handleDeployMcp(req, res, corsHeaders) {
 
     await saveRegistry();
 
+    recordAudit({
+      type: 'deploy',
+      actor: getRequestActor(req),
+      target: `${record.name} (${record.slug})`,
+      status: 'ok',
+      latencyMs: Math.max(1, Date.now() - deployStartMs),
+      detail: `Deployed ${record.slug} (${computeExposedProtocol(transport, bridgeMode)}, ${record.tools.length} tools)`,
+    });
+
     sendJson(
       res,
       200,
@@ -1764,6 +1966,14 @@ async function handleDeployMcp(req, res, corsHeaders) {
       record.lastError = err.message;
       await saveRegistry();
     }
+    recordAudit({
+      type: 'deploy',
+      actor: getRequestActor(req),
+      target: slug || body?.slug || body?.name || 'unknown',
+      status: 'error',
+      latencyMs: Math.max(1, Date.now() - deployStartMs),
+      detail: err.message,
+    });
     const statusCode = err instanceof HttpError ? err.statusCode : 500;
     sendJson(
       res,
@@ -1780,6 +1990,7 @@ async function handleDeployMcp(req, res, corsHeaders) {
 }
 
 async function handleStartMcp(req, res, idOrSlug, corsHeaders) {
+  const startMs = Date.now();
   const rec = findInstance(idOrSlug);
   if (!rec) throw new HttpError(404, `MCP instance "${idOrSlug}" not found`);
 
@@ -1797,10 +2008,19 @@ async function handleStartMcp(req, res, idOrSlug, corsHeaders) {
     rec.proc.pushLog('WARN', 'bridge', `Post-start handshake warning: ${err.message}`);
   }
   await saveRegistry();
+  recordAudit({
+    type: 'lifecycle',
+    actor: getRequestActor(req),
+    target: rec.slug,
+    status: rec.lastError ? 'warn' : 'ok',
+    latencyMs: Math.max(1, Date.now() - startMs),
+    detail: rec.lastError ? `Started ${rec.slug} with warning: ${rec.lastError}` : `Started ${rec.slug} (pid=${rec.proc?.pid ?? '-'})`,
+  });
   sendJson(res, 200, { ok: true, instance: serializeInstance(rec, req) }, corsHeaders);
 }
 
 async function handleStopMcp(req, res, idOrSlug, corsHeaders) {
+  const startMs = Date.now();
   const rec = findInstance(idOrSlug);
   if (!rec) throw new HttpError(404, `MCP instance "${idOrSlug}" not found`);
 
@@ -1808,10 +2028,19 @@ async function handleStopMcp(req, res, idOrSlug, corsHeaders) {
   await rec.proc.stop();
   closeSlugSseSessions(rec.slug);
   await saveRegistry();
+  recordAudit({
+    type: 'lifecycle',
+    actor: getRequestActor(req),
+    target: rec.slug,
+    status: 'ok',
+    latencyMs: Math.max(1, Date.now() - startMs),
+    detail: `Stopped ${rec.slug}`,
+  });
   sendJson(res, 200, { ok: true, instance: serializeInstance(rec, req) }, corsHeaders);
 }
 
 async function handleRestartMcp(req, res, idOrSlug, corsHeaders) {
+  const startMs = Date.now();
   const rec = findInstance(idOrSlug);
   if (!rec) throw new HttpError(404, `MCP instance "${idOrSlug}" not found`);
 
@@ -1822,10 +2051,111 @@ async function handleRestartMcp(req, res, idOrSlug, corsHeaders) {
   rec.prompts = rec.proc.prompts;
   rec.lastError = rec.proc.lastError;
   await saveRegistry();
+  recordAudit({
+    type: 'lifecycle',
+    actor: getRequestActor(req),
+    target: rec.slug,
+    status: rec.lastError ? 'warn' : 'ok',
+    latencyMs: Math.max(1, Date.now() - startMs),
+    detail: rec.lastError ? `Restarted ${rec.slug} with warning: ${rec.lastError}` : `Restarted ${rec.slug} (pid=${rec.proc?.pid ?? '-'})`,
+  });
   sendJson(res, 200, { ok: true, instance: serializeInstance(rec, req) }, corsHeaders);
 }
 
+async function handleUpdateMcpEnv(req, res, idOrSlug, corsHeaders) {
+  const startMs = Date.now();
+  const rec = findInstance(idOrSlug);
+  if (!rec) throw new HttpError(404, `MCP instance "${idOrSlug}" not found`);
+
+  const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+  if (!body || typeof body !== 'object' || !body.env || typeof body.env !== 'object' || Array.isArray(body.env)) {
+    throw new HttpError(400, 'Request body must include a valid "env" object');
+  }
+
+  const replace = body.replace === true;
+  const shouldRestart = body.restart !== false;
+  const nextEnv = replace ? {} : { ...(rec.env || {}) };
+  const changedKeys = [];
+
+  for (const [k, v] of Object.entries(body.env)) {
+    if (!k || ['__proto__', 'constructor', 'prototype'].includes(k)) continue;
+    if (v === null) {
+      delete nextEnv[k];
+      changedKeys.push(`-${k}`);
+    } else if (v !== undefined) {
+      nextEnv[String(k)] = String(v);
+      changedKeys.push(String(k));
+    }
+  }
+
+  rec.env = nextEnv;
+  if (!rec.proc) {
+    rec.proc = createManagedProcess(rec);
+  }
+  rec.proc.env = { ...nextEnv };
+
+  await saveRegistry();
+
+  let restarted = false;
+  if (shouldRestart) {
+    try {
+      rec.desiredState = 'running';
+      closeSlugSseSessions(rec.slug);
+      await rec.proc.stop();
+      rec.proc.env = { ...nextEnv };
+      rec.proc.restartCount = 0;
+      await rec.proc.start();
+      try {
+        await rec.proc.initialize(15_000);
+        const inspected = await rec.proc.inspect(15_000);
+        rec.tools = inspected.tools;
+        rec.resources = inspected.resources;
+        rec.prompts = inspected.prompts;
+        rec.lastError = null;
+      } catch (handshakeErr) {
+        rec.lastError = handshakeErr.message;
+        rec.proc.pushLog('WARN', 'bridge', `Post-env-restart handshake warning: ${handshakeErr.message}`);
+      }
+      restarted = true;
+      await saveRegistry();
+    } catch (err) {
+      rec.lastError = err.message;
+      await saveRegistry();
+      recordAudit({
+        type: 'lifecycle',
+        actor: getRequestActor(req),
+        target: rec.slug,
+        status: 'error',
+        latencyMs: Math.max(1, Date.now() - startMs),
+        detail: `Env update restart failed (${changedKeys.join(', ')}): ${err.message}`,
+      });
+      throw new HttpError(500, `Updated env but failed to restart "${rec.slug}": ${err.message}`);
+    }
+  }
+
+  recordAudit({
+    type: 'lifecycle',
+    actor: getRequestActor(req),
+    target: rec.slug,
+    status: rec.lastError ? 'warn' : 'ok',
+    latencyMs: Math.max(1, Date.now() - startMs),
+    detail: `Env ${replace ? 'replaced' : 'updated'} (${changedKeys.join(', ') || 'none'})${restarted ? ' and restarted' : ''}`,
+  });
+
+  sendJson(
+    res,
+    200,
+    {
+      ok: true,
+      instance: serializeInstance(rec, req),
+      restarted,
+    },
+    corsHeaders
+  );
+}
+
 async function handleDeleteMcp(req, res, idOrSlug, corsHeaders) {
+  const startMs = Date.now();
   const rec = findInstance(idOrSlug);
   if (!rec) throw new HttpError(404, `MCP instance "${idOrSlug}" not found`);
 
@@ -1844,6 +2174,14 @@ async function handleDeleteMcp(req, res, idOrSlug, corsHeaders) {
   }
 
   await saveRegistry();
+  recordAudit({
+    type: 'lifecycle',
+    actor: getRequestActor(req),
+    target: rec.slug,
+    status: 'ok',
+    latencyMs: Math.max(1, Date.now() - startMs),
+    detail: `Deleted MCP instance ${rec.slug}`,
+  });
   sendJson(res, 200, { ok: true, deletedId: rec.id }, corsHeaders);
 }
 
@@ -1902,9 +2240,25 @@ async function handleCallMcpTool(req, res, idOrSlug, corsHeaders) {
       timeoutMs
     );
     const latencyMs = Math.max(1, Date.now() - startMs);
+    recordAudit({
+      type: 'tool_call',
+      actor: getRequestActor(req),
+      target: `${rec.slug}::${toolName}`,
+      status: result && result.isError ? 'warn' : 'ok',
+      latencyMs,
+      detail: `REST tools/call ${toolName}`,
+    });
     sendJson(res, 200, { ok: true, latencyMs, result }, corsHeaders);
   } catch (err) {
     const latencyMs = Math.max(1, Date.now() - startMs);
+    recordAudit({
+      type: 'tool_call',
+      actor: getRequestActor(req),
+      target: `${rec.slug}::${toolName}`,
+      status: 'error',
+      latencyMs,
+      detail: err.message,
+    });
     sendJson(
       res,
       502,
@@ -2034,7 +2388,18 @@ async function handleGatewayStreamableHttp(req, res, slug, corsHeaders) {
       if (msg?.method === 'initialize' && !sessionId) {
         sessionId = crypto.randomUUID();
       }
+      const t0 = Date.now();
       const rpcResp = await rec.proc.forwardRawJsonRpc(msg);
+      if (msg?.method === 'tools/call') {
+        recordAudit({
+          type: 'tool_call',
+          actor: getRequestActor(req),
+          target: `${slug}::${msg?.params?.name || 'unknown'}`,
+          status: rpcResp?.error ? 'error' : (rpcResp?.result?.isError ? 'warn' : 'ok'),
+          latencyMs: Math.max(1, Date.now() - t0),
+          detail: rpcResp?.error ? (rpcResp.error.message || 'JSON-RPC error') : 'Gateway batch tools/call',
+        });
+      }
       if (rpcResp !== null) responses.push(rpcResp);
     }
     const headers = { ...corsHeaders, ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}) };
@@ -2069,7 +2434,18 @@ async function handleGatewayStreamableHttp(req, res, slug, corsHeaders) {
     ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
   };
 
+  const t0 = Date.now();
   const rpcResp = await rec.proc.forwardRawJsonRpc(payload);
+  if (payload.method === 'tools/call') {
+    recordAudit({
+      type: 'tool_call',
+      actor: getRequestActor(req),
+      target: `${slug}::${payload?.params?.name || 'unknown'}`,
+      status: rpcResp?.error ? 'error' : (rpcResp?.result?.isError ? 'warn' : 'ok'),
+      latencyMs: Math.max(1, Date.now() - t0),
+      detail: rpcResp?.error ? (rpcResp.error.message || 'JSON-RPC error') : 'Gateway HTTP tools/call',
+    });
+  }
   if (rpcResp === null) {
     res.writeHead(202, extraHeaders);
     res.end();
@@ -2144,7 +2520,18 @@ async function handleGatewaySseMessages(req, res, slug, urlObj, corsHeaders) {
   const messages = Array.isArray(payload) ? payload : [payload];
 
   for (const msg of messages) {
+    const t0 = Date.now();
     const rpcResp = await rec.proc.forwardRawJsonRpc(msg);
+    if (msg?.method === 'tools/call') {
+      recordAudit({
+        type: 'tool_call',
+        actor: getRequestActor(req, urlObj),
+        target: `${slug}::${msg?.params?.name || 'unknown'}`,
+        status: rpcResp?.error ? 'error' : (rpcResp?.result?.isError ? 'warn' : 'ok'),
+        latencyMs: Math.max(1, Date.now() - t0),
+        detail: rpcResp?.error ? (rpcResp.error.message || 'JSON-RPC error') : 'Gateway SSE tools/call',
+      });
+    }
     if (rpcResp !== null && !session.res.writableEnded) {
       session.res.write(`event: message\ndata: ${JSON.stringify(rpcResp)}\n\n`);
     }
@@ -2156,6 +2543,1106 @@ async function handleGatewaySseMessages(req, res, slug, urlObj, corsHeaders) {
     ...corsHeaders,
   });
   res.end(JSON.stringify({ ok: true, accepted: true }));
+}
+
+/* ============================================================================
+ * 8.5 Extension APIs: Audit Log, Agent Config Push, Cron Engine, Node Ops, Alerts
+ * ========================================================================== */
+
+async function handleGetAudit(req, res, urlObj, corsHeaders) {
+  const rawLimit = Number(urlObj.searchParams.get('limit'));
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0
+    ? Math.min(MAX_AUDIT_EVENTS, Math.floor(rawLimit))
+    : 200;
+  sendJson(res, 200, { ok: true, events: auditLog.slice(0, limit) }, corsHeaders);
+}
+
+async function handlePushAgentConfigs(req, res, corsHeaders) {
+  const startMs = Date.now();
+  const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+  const files = Array.isArray(body?.files) ? body.files : [];
+  if (files.length === 0) {
+    throw new HttpError(400, 'Request body must include a non-empty "files" array');
+  }
+
+  const targetDirs = Array.isArray(body?.targetDirs) && body.targetDirs.length > 0
+    ? body.targetDirs
+    : ['~'];
+  const allowedRoots = [os.homedir(), config.deployRoot, process.cwd()];
+  const plannedWrites = [];
+
+  for (const dirSpec of targetDirs) {
+    if (typeof dirSpec !== 'string' || !dirSpec.trim()) {
+      throw new HttpError(400, 'Each entry in "targetDirs" must be a non-empty string');
+    }
+    const resolvedDir = await resolveAllowedPath(dirSpec, allowedRoots, os.homedir());
+
+    for (const f of files) {
+      if (!f || typeof f !== 'object') {
+        throw new HttpError(400, 'Each entry in "files" must be an object { path, content }');
+      }
+      const rawFilePath = typeof f.path === 'string' ? f.path.trim() : '';
+      if (!rawFilePath) {
+        throw new HttpError(400, 'File "path" must be a non-empty string');
+      }
+      if (rawFilePath.includes('\0')) {
+        throw new HttpError(400, 'File path contains illegal null byte');
+      }
+      if (hasTraversalSegment(rawFilePath)) {
+        throw new HttpError(400, `Path traversal ("..") is forbidden in file path: ${rawFilePath}`);
+      }
+      if (/^[a-zA-Z]:/.test(rawFilePath) || rawFilePath.startsWith('/') || rawFilePath.startsWith('\\')) {
+        throw new HttpError(400, `Absolute file path is forbidden in files[].path: ${rawFilePath}`);
+      }
+
+      // Normalize optional ~/ prefix relative to targetDir
+      const relClean = rawFilePath
+        .replace(/^~[/\\]+/, '')
+        .replace(/\\/g, '/')
+        .replace(/^\/+/, '');
+      if (!relClean) {
+        throw new HttpError(400, `Invalid file path: ${rawFilePath}`);
+      }
+
+      const content = typeof f.content === 'string' ? f.content : '';
+      if (Buffer.byteLength(content, 'utf8') > 2 * 1024 * 1024) {
+        throw new HttpError(413, `Config file "${rawFilePath}" exceeds 2MB limit`);
+      }
+
+      const candidate = path.resolve(resolvedDir, relClean);
+      if (!isPathInside(candidate, resolvedDir) || candidate === resolvedDir) {
+        throw new HttpError(400, `Resolved file path escapes targetDir: ${rawFilePath}`);
+      }
+      const verifiedDest = await resolveAllowedPath(candidate, allowedRoots);
+      plannedWrites.push({ destPath: verifiedDest, content });
+    }
+  }
+
+  const written = [];
+  for (const item of plannedWrites) {
+    const bytes = await writeTextFileAtomic(item.destPath, item.content);
+    written.push({ path: item.destPath, bytes });
+  }
+
+  const syncedAt = new Date().toISOString();
+  recordAudit({
+    type: 'skill_sync',
+    actor: getRequestActor(req),
+    target: files.map((f) => f.path).slice(0, 5).join(', '),
+    status: 'ok',
+    latencyMs: Math.max(1, Date.now() - startMs),
+    detail: `Pushed ${written.length} agent config file(s) to ${targetDirs.join(', ')}`,
+  });
+
+  sendJson(res, 200, { ok: true, written, syncedAt }, corsHeaders);
+}
+
+/* ---- Real Scheduled Cron Engine ---- */
+
+/** @type {Map<string, any>} */
+const cronJobs = new Map();
+/** @type {Map<string, string>} jobId -> 'YYYY-MM-DDTHH:MM' */
+const cronLastMatchedMinute = new Map();
+/** @type {Set<string>} */
+const runningCronJobs = new Set();
+let cronSaveQueue = Promise.resolve();
+let cronTimer = null;
+
+function formatLocalMinuteKey(date) {
+  return (
+    `${date.getFullYear()}-` +
+    `${String(date.getMonth() + 1).padStart(2, '0')}-` +
+    `${String(date.getDate()).padStart(2, '0')}T` +
+    `${String(date.getHours()).padStart(2, '0')}:` +
+    `${String(date.getMinutes()).padStart(2, '0')}`
+  );
+}
+
+function parseCronField(fieldStr, min, max, isDow = false) {
+  const raw = String(fieldStr || '').trim();
+  if (!raw) throw new HttpError(400, 'Empty cron field');
+
+  const values = new Set();
+  const segments = raw.split(',');
+
+  for (const seg of segments) {
+    const token = seg.trim();
+    if (!token) throw new HttpError(400, `Invalid cron segment in "${raw}"`);
+
+    const slashParts = token.split('/');
+    if (slashParts.length > 2) {
+      throw new HttpError(400, `Invalid cron step syntax: "${token}"`);
+    }
+
+    const base = slashParts[0];
+    let step = 1;
+    if (slashParts.length === 2) {
+      if (!/^\d+$/.test(slashParts[1])) {
+        throw new HttpError(400, `Invalid cron step value: "${token}"`);
+      }
+      step = Number(slashParts[1]);
+      if (!Number.isInteger(step) || step < 1) {
+        throw new HttpError(400, `Cron step must be >= 1: "${token}"`);
+      }
+    }
+
+    let rangeStart;
+    let rangeEnd;
+    if (base === '*') {
+      rangeStart = min;
+      rangeEnd = max;
+    } else if (base.includes('-')) {
+      const dashParts = base.split('-');
+      if (dashParts.length !== 2 || !/^\d+$/.test(dashParts[0]) || !/^\d+$/.test(dashParts[1])) {
+        throw new HttpError(400, `Invalid cron range: "${token}"`);
+      }
+      rangeStart = Number(dashParts[0]);
+      rangeEnd = Number(dashParts[1]);
+      if (rangeStart < min || rangeEnd > max || rangeStart > rangeEnd) {
+        throw new HttpError(400, `Cron range out of bounds (${min}-${max}): "${token}"`);
+      }
+    } else {
+      if (!/^\d+$/.test(base)) {
+        throw new HttpError(400, `Invalid cron value: "${token}"`);
+      }
+      const num = Number(base);
+      if (num < min || num > max) {
+        throw new HttpError(400, `Cron value out of bounds (${min}-${max}): "${token}"`);
+      }
+      rangeStart = num;
+      rangeEnd = slashParts.length === 2 ? max : num;
+    }
+
+    for (let v = rangeStart; v <= rangeEnd; v += step) {
+      values.add(isDow && v === 7 ? 0 : v);
+    }
+  }
+
+  return values;
+}
+
+function parseCronExpression(expr) {
+  const cleaned = String(expr || '').trim();
+  const parts = cleaned.split(/\s+/);
+  if (parts.length !== 5) {
+    throw new HttpError(400, `Invalid 5-field cron expression: "${expr}"`);
+  }
+  return {
+    min: parseCronField(parts[0], 0, 59, false),
+    hour: parseCronField(parts[1], 0, 23, false),
+    dom: parseCronField(parts[2], 1, 31, false),
+    mon: parseCronField(parts[3], 1, 12, false),
+    dow: parseCronField(parts[4], 0, 7, true),
+    domWildcard: parts[2] === '*',
+    dowWildcard: parts[4] === '*',
+  };
+}
+
+function matchesCron(parsed, date) {
+  if (!parsed.min.has(date.getMinutes())) return false;
+  if (!parsed.hour.has(date.getHours())) return false;
+  if (!parsed.mon.has(date.getMonth() + 1)) return false;
+  const domMatch = parsed.dom.has(date.getDate());
+  const dowMatch = parsed.dow.has(date.getDay());
+  if (!parsed.domWildcard && !parsed.dowWildcard) {
+    return domMatch || dowMatch;
+  }
+  return domMatch && dowMatch;
+}
+
+function saveCronJobs() {
+  cronSaveQueue = cronSaveQueue
+    .then(async () => {
+      const payload = JSON.stringify(
+        {
+          version: 1,
+          updatedAt: new Date().toISOString(),
+          jobs: [...cronJobs.values()],
+        },
+        null,
+        2
+      );
+      await writeTextFileAtomic(CRON_JOBS_FILE, payload);
+    })
+    .catch((err) => {
+      console.error('[mcp-relay-agent] Failed to persist cron-jobs.json:', err.message);
+    });
+  return cronSaveQueue;
+}
+
+async function loadCronJobs() {
+  let raw;
+  try {
+    raw = await fsp.readFile(CRON_JOBS_FILE, 'utf8');
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return;
+    console.warn('[mcp-relay-agent] Failed to read cron-jobs.json:', err.message);
+    return;
+  }
+
+  try {
+    const parsed = JSON.parse(raw);
+    const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.jobs) ? parsed.jobs : []);
+    for (const item of list) {
+      if (!item || typeof item !== 'object' || !item.id) continue;
+      cronJobs.set(String(item.id), item);
+    }
+  } catch (err) {
+    console.warn('[mcp-relay-agent] Failed to parse cron-jobs.json:', err.message);
+  }
+}
+
+async function executeCronJob(job, trigger = 'scheduler') {
+  const startMs = Date.now();
+  const ranAt = new Date().toISOString();
+  const steps = Array.isArray(job.steps) ? job.steps : [];
+  const results = [];
+  let allOk = true;
+
+  runningCronJobs.add(job.id);
+  try {
+    for (const step of steps) {
+      const stepStart = Date.now();
+      const targetKey = String(step?.mcpSlug || step?.mcpId || '').trim();
+      const toolName = String(step?.toolName || '').trim();
+      const toolArgs = step?.arguments && typeof step.arguments === 'object' && !Array.isArray(step.arguments)
+        ? step.arguments
+        : {};
+
+      const rec = findInstance(step?.mcpSlug) || findInstance(step?.mcpId);
+      if (!rec) {
+        allOk = false;
+        results.push({
+          mcpSlug: targetKey || 'unknown',
+          toolName,
+          ok: false,
+          latencyMs: Math.max(1, Date.now() - stepStart),
+          error: `MCP instance "${targetKey || 'unknown'}" not found`,
+        });
+        continue;
+      }
+
+      if (!rec.proc || rec.proc.status !== 'running') {
+        allOk = false;
+        results.push({
+          mcpSlug: rec.slug,
+          toolName,
+          ok: false,
+          latencyMs: Math.max(1, Date.now() - stepStart),
+          error: `MCP instance "${rec.slug}" is not running (status=${rec.proc?.status || 'stopped'})`,
+        });
+        continue;
+      }
+
+      if (!toolName) {
+        allOk = false;
+        results.push({
+          mcpSlug: rec.slug,
+          toolName: '',
+          ok: false,
+          latencyMs: Math.max(1, Date.now() - stepStart),
+          error: 'Cron step is missing "toolName"',
+        });
+        continue;
+      }
+
+      try {
+        if (!rec.proc.initialized) {
+          await rec.proc.initialize(15_000);
+        }
+        const callResult = await rec.proc.sendRequest(
+          'tools/call',
+          { name: toolName, arguments: toolArgs },
+          30_000
+        );
+        const stepLatency = Math.max(1, Date.now() - stepStart);
+        const stepOk = !(callResult && callResult.isError);
+        if (!stepOk) allOk = false;
+        results.push({
+          mcpSlug: rec.slug,
+          toolName,
+          ok: stepOk,
+          latencyMs: stepLatency,
+          result: callResult,
+        });
+      } catch (err) {
+        allOk = false;
+        results.push({
+          mcpSlug: rec.slug,
+          toolName,
+          ok: false,
+          latencyMs: Math.max(1, Date.now() - stepStart),
+          error: err.message,
+        });
+      }
+    }
+
+    const totalLatencyMs = Math.max(1, Date.now() - startMs);
+    const output = JSON.stringify(
+      results.map((r) => ({
+        tool: `${r.mcpSlug}::${r.toolName}`,
+        ok: r.ok,
+        latencyMs: r.latencyMs,
+        ...(r.error ? { error: r.error } : { result: r.result }),
+      })),
+      null,
+      2
+    ).slice(0, 8192);
+
+    job.lastRunAt = ranAt;
+    job.lastStatus = allOk ? 'ok' : 'error';
+    job.lastLatencyMs = totalLatencyMs;
+    job.lastOutput = output;
+    job.runCount = (Number(job.runCount) || 0) + 1;
+    job.updatedAt = ranAt;
+
+    if (cronJobs.has(job.id)) {
+      cronJobs.set(job.id, job);
+      await saveCronJobs();
+    }
+
+    const passedCount = results.filter((r) => r.ok).length;
+    recordAudit({
+      type: 'cron',
+      actor: trigger === 'manual' ? 'manual-trigger' : 'cron-scheduler',
+      target: job.name || job.id,
+      status: allOk ? 'ok' : 'error',
+      latencyMs: totalLatencyMs,
+      detail: `${trigger === 'manual' ? 'Manual' : 'Scheduled'} cron run (${passedCount}/${results.length} steps ok)`,
+    });
+
+    return {
+      ok: allOk,
+      ranAt,
+      latencyMs: totalLatencyMs,
+      results,
+      output,
+      job,
+    };
+  } finally {
+    runningCronJobs.delete(job.id);
+  }
+}
+
+function tickCronScheduler() {
+  const now = new Date();
+  const nowMs = now.getTime();
+  const minuteKey = formatLocalMinuteKey(now);
+
+  for (const job of cronJobs.values()) {
+    if (!job || !job.enabled) continue;
+    if (runningCronJobs.has(job.id)) continue;
+
+    let shouldRun = false;
+    if (job.scheduleType === 'cron') {
+      try {
+        const parsed = parseCronExpression(job.cronExpr);
+        if (matchesCron(parsed, now)) {
+          const lastMatched = cronLastMatchedMinute.get(job.id);
+          const lastRunMinute = job.lastRunAt ? formatLocalMinuteKey(new Date(job.lastRunAt)) : '';
+          if (lastMatched !== minuteKey && lastRunMinute !== minuteKey) {
+            cronLastMatchedMinute.set(job.id, minuteKey);
+            shouldRun = true;
+          }
+        }
+      } catch {
+        // Ignore malformed persisted cronExpr during tick
+      }
+    } else {
+      const intervalMin = Math.max(1, Number(job.intervalMinutes) || 15);
+      const lastMs = job.lastRunAt ? Date.parse(job.lastRunAt) : 0;
+      if (!lastMs || Number.isNaN(lastMs) || nowMs - lastMs >= intervalMin * 60_000) {
+        shouldRun = true;
+      }
+    }
+
+    if (shouldRun) {
+      executeCronJob(job, 'scheduler').catch((err) => {
+        console.error(`[mcp-relay-agent] Cron job "${job.id}" failed:`, err.message);
+      });
+    }
+  }
+}
+
+function startCronScheduler() {
+  stopCronScheduler();
+  cronTimer = setInterval(tickCronScheduler, 30_000);
+  cronTimer.unref?.();
+}
+
+function stopCronScheduler() {
+  if (cronTimer) {
+    clearInterval(cronTimer);
+    cronTimer = null;
+  }
+}
+
+async function handleListCronJobs(req, res, corsHeaders) {
+  sendJson(res, 200, { ok: true, jobs: [...cronJobs.values()] }, corsHeaders);
+}
+
+async function handleSaveCronJob(req, res, corsHeaders) {
+  const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+  if (!body || typeof body !== 'object') {
+    throw new HttpError(400, 'Invalid cron job payload');
+  }
+
+  const nowIso = new Date().toISOString();
+  const id = (typeof body.id === 'string' && body.id.trim())
+    ? body.id.trim()
+    : `cron_${crypto.randomBytes(6).toString('hex')}`;
+  const existing = cronJobs.get(id);
+
+  const scheduleType = body.scheduleType === 'cron' ? 'cron' : 'interval';
+  const cronExpr = typeof body.cronExpr === 'string' && body.cronExpr.trim()
+    ? body.cronExpr.trim()
+    : (existing?.cronExpr || '*/15 * * * *');
+  if (scheduleType === 'cron') {
+    parseCronExpression(cronExpr); // Validates syntax, throws 400 on error
+  }
+
+  const rawInterval = Number(body.intervalMinutes ?? existing?.intervalMinutes ?? 15);
+  const intervalMinutes = Number.isFinite(rawInterval) && rawInterval >= 1 ? rawInterval : 15;
+
+  const rawSteps = Array.isArray(body.steps) ? body.steps : (existing?.steps || []);
+  const normalizedSteps = rawSteps
+    .filter((s) => s && typeof s === 'object')
+    .map((s) => ({
+      mcpId: String(s.mcpId || ''),
+      mcpSlug: String(s.mcpSlug || ''),
+      toolName: String(s.toolName || ''),
+      arguments: s.arguments && typeof s.arguments === 'object' && !Array.isArray(s.arguments)
+        ? s.arguments
+        : {},
+    }));
+
+  const job = {
+    id,
+    name: typeof body.name === 'string' && body.name.trim() ? body.name.trim() : (existing?.name || id),
+    description: typeof body.description === 'string' ? body.description.trim() : (existing?.description || ''),
+    enabled: body.enabled !== undefined ? Boolean(body.enabled) : (existing ? Boolean(existing.enabled) : true),
+    serverId: typeof body.serverId === 'string' ? body.serverId : (existing?.serverId || ''),
+    scheduleType,
+    intervalMinutes,
+    cronExpr,
+    steps: normalizedSteps,
+    lastRunAt: existing?.lastRunAt ?? (typeof body.lastRunAt === 'string' ? body.lastRunAt : null),
+    lastStatus: existing?.lastStatus ?? (body.lastStatus || 'idle'),
+    lastLatencyMs: existing?.lastLatencyMs ?? (Number.isFinite(Number(body.lastLatencyMs)) ? Number(body.lastLatencyMs) : null),
+    lastOutput: existing?.lastOutput ?? (typeof body.lastOutput === 'string' ? body.lastOutput : ''),
+    runCount: existing?.runCount ?? (Number(body.runCount) || 0),
+    createdAt: existing?.createdAt || nowIso,
+    updatedAt: nowIso,
+  };
+
+  cronJobs.set(id, job);
+  await saveCronJobs();
+  sendJson(res, 200, { ok: true, job }, corsHeaders);
+}
+
+async function handleDeleteCronJob(req, res, jobId, corsHeaders) {
+  cronJobs.delete(jobId);
+  cronLastMatchedMinute.delete(jobId);
+  await saveCronJobs();
+  sendJson(res, 200, { ok: true, deletedId: jobId }, corsHeaders);
+}
+
+async function handleRunCronJob(req, res, jobId, corsHeaders) {
+  const job = cronJobs.get(jobId);
+  if (!job) {
+    throw new HttpError(404, `Cron job "${jobId}" not found`);
+  }
+  const result = await executeCronJob(job, 'manual');
+  sendJson(
+    res,
+    200,
+    {
+      ok: result.ok,
+      ranAt: result.ranAt,
+      latencyMs: result.latencyMs,
+      results: result.results,
+      output: result.output,
+      job: result.job,
+    },
+    corsHeaders
+  );
+}
+
+/* ---- Lightweight Node Ops: Metrics, Safe File Browser/Editor, Preset Exec ---- */
+
+function sampleCpuTimes() {
+  const cpus = os.cpus() || [];
+  let idle = 0;
+  let total = 0;
+  for (const cpu of cpus) {
+    const t = cpu.times || {};
+    idle += t.idle || 0;
+    total += (t.user || 0) + (t.nice || 0) + (t.sys || 0) + (t.irq || 0) + (t.idle || 0);
+  }
+  return { idle, total, ts: Date.now() };
+}
+
+let lastCpuSnapshot = sampleCpuTimes();
+
+async function getHostCpuPct() {
+  let prev = lastCpuSnapshot;
+  let curr = sampleCpuTimes();
+  if (curr.total - prev.total === 0) {
+    await new Promise((r) => setTimeout(r, 120));
+    prev = curr;
+    curr = sampleCpuTimes();
+  }
+  lastCpuSnapshot = curr;
+
+  const totalDiff = curr.total - prev.total;
+  const idleDiff = curr.idle - prev.idle;
+  if (totalDiff > 0) {
+    const pct = ((totalDiff - idleDiff) / totalDiff) * 100;
+    return Number(Math.max(0, Math.min(100, pct)).toFixed(1));
+  }
+
+  const cores = Math.max(1, (os.cpus() || []).length);
+  const load1 = (os.loadavg() || [0])[0] || 0;
+  return Number(Math.max(0, Math.min(100, (load1 / cores) * 100)).toFixed(1));
+}
+
+async function getDiskStats(targetPath) {
+  try {
+    if (typeof fs.statfsSync === 'function') {
+      const st = fs.statfsSync(targetPath);
+      const totalBytes = Number(st.blocks) * Number(st.bsize);
+      const freeBytes = Number(st.bavail) * Number(st.bsize);
+      if (Number.isFinite(totalBytes) && totalBytes > 0 && Number.isFinite(freeBytes)) {
+        const usedBytes = Math.max(0, totalBytes - freeBytes);
+        return {
+          diskTotalGb: Number((totalBytes / (1024 ** 3)).toFixed(1)),
+          diskFreeGb: Number((freeBytes / (1024 ** 3)).toFixed(1)),
+          diskUsedPct: Number(((usedBytes / totalBytes) * 100).toFixed(1)),
+        };
+      }
+    }
+  } catch {
+    // Fallback below
+  }
+
+  if (process.platform !== 'win32') {
+    const out = await execCommandText('df', ['-k', targetPath]);
+    if (out) {
+      const lines = out.split(/\r?\n/).filter(Boolean);
+      if (lines.length >= 2) {
+        const cols = lines[lines.length - 1].trim().split(/\s+/);
+        const totalKb = Number(cols[1]);
+        const availKb = Number(cols[3]);
+        if (Number.isFinite(totalKb) && totalKb > 0 && Number.isFinite(availKb)) {
+          const usedKb = Math.max(0, totalKb - availKb);
+          return {
+            diskTotalGb: Number((totalKb / (1024 ** 2)).toFixed(1)),
+            diskFreeGb: Number((availKb / (1024 ** 2)).toFixed(1)),
+            diskUsedPct: Number(((usedKb / totalKb) * 100).toFixed(1)),
+          };
+        }
+      }
+    }
+  }
+
+  return { diskTotalGb: 0, diskFreeGb: 0, diskUsedPct: 0 };
+}
+
+function readLinuxProcessRssMb(pid) {
+  if (process.platform !== 'linux' || !pid) return 0;
+  try {
+    const statm = fs.readFileSync(`/proc/${pid}/statm`, 'utf8').trim().split(/\s+/);
+    const rssPages = Number(statm[1]);
+    if (Number.isFinite(rssPages) && rssPages > 0) {
+      return Number(((rssPages * 4096) / (1024 * 1024)).toFixed(1));
+    }
+  } catch {
+    // ignore
+  }
+  return 0;
+}
+
+async function handleOpsMetrics(req, res, corsHeaders) {
+  const [cpuPct, disk] = await Promise.all([
+    getHostCpuPct(),
+    getDiskStats(config.deployRoot),
+  ]);
+
+  const cpus = os.cpus() || [];
+  const cpuCores = Math.max(1, cpus.length);
+  const loadavg = (os.loadavg() || [0, 0, 0]).map((v) => Number(Number(v || 0).toFixed(2)));
+  const memTotalMb = Math.round(os.totalmem() / (1024 * 1024));
+  const memFreeMb = Math.round(os.freemem() / (1024 * 1024));
+  const memUsedMb = Math.max(0, memTotalMb - memFreeMb);
+  const memPct = memTotalMb > 0 ? Number(((memUsedMb / memTotalMb) * 100).toFixed(1)) : 0;
+  const agentRssMb = Number((process.memoryUsage().rss / (1024 * 1024)).toFixed(1));
+
+  const processes = [...instances.values()].map((rec) => {
+    const metrics = rec.proc ? rec.proc.getMetrics() : { status: 'stopped', pid: null, uptimeSec: 0 };
+    const memMb = metrics.status === 'running' && metrics.pid ? readLinuxProcessRssMb(metrics.pid) : 0;
+    return {
+      id: rec.id,
+      slug: rec.slug,
+      name: rec.name,
+      status: metrics.status,
+      pid: metrics.pid,
+      cpuPct: 0,
+      memoryMb: memMb,
+      uptimeSec: metrics.uptimeSec,
+    };
+  });
+
+  sendJson(
+    res,
+    200,
+    {
+      ok: true,
+      hostname: os.hostname(),
+      platform: `${os.platform()} ${os.arch()}`,
+      cpuCores,
+      cpuPct,
+      loadavg,
+      memTotalMb,
+      memUsedMb,
+      memPct,
+      diskTotalGb: disk.diskTotalGb,
+      diskFreeGb: disk.diskFreeGb,
+      diskUsedPct: disk.diskUsedPct,
+      uptimeSec: Math.floor(os.uptime()),
+      agentRssMb,
+      processes,
+      ts: new Date().toISOString(),
+    },
+    corsHeaders
+  );
+}
+
+function getOpsAllowedRoots() {
+  return [config.deployRoot, os.homedir()];
+}
+
+async function handleOpsListFiles(req, res, urlObj, corsHeaders) {
+  const allowedRoots = getOpsAllowedRoots();
+  const rawDir = (urlObj.searchParams.get('dir') || '').trim() || config.deployRoot;
+  const resolvedDir = await resolveAllowedPath(rawDir, allowedRoots, config.deployRoot);
+
+  let dirStat;
+  try {
+    dirStat = await fsp.stat(resolvedDir);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      throw new HttpError(404, `Directory not found: ${resolvedDir}`);
+    }
+    throw new HttpError(500, `Failed to stat directory: ${err.message}`);
+  }
+  if (!dirStat.isDirectory()) {
+    throw new HttpError(400, `Path is not a directory: ${resolvedDir}`);
+  }
+
+  const dirents = await fsp.readdir(resolvedDir, { withFileTypes: true });
+  const entries = [];
+  for (const ent of dirents) {
+    if (ent.name.toLowerCase() === '.ssh') continue;
+    const fullPath = path.join(resolvedDir, ent.name);
+    if (isForbiddenSensitivePath(fullPath)) continue;
+    try {
+      const st = await fsp.stat(fullPath);
+      const isDir = st.isDirectory();
+      entries.push({
+        name: ent.name,
+        path: fullPath,
+        type: isDir ? 'dir' : 'file',
+        size: isDir ? 0 : st.size,
+        mtime: st.mtime.toISOString(),
+      });
+    } catch {
+      // Skip unreadable or broken symlink entries gracefully
+    }
+  }
+
+  entries.sort((a, b) => {
+    if (a.type !== b.type) return a.type === 'dir' ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
+
+  const candParent = path.dirname(resolvedDir);
+  const parentDir =
+    candParent !== resolvedDir &&
+    !isForbiddenSensitivePath(candParent) &&
+    allowedRoots.some((root) => isPathInside(candParent, root))
+      ? candParent
+      : null;
+
+  sendJson(res, 200, { ok: true, dir: resolvedDir, parentDir, entries }, corsHeaders);
+}
+
+async function handleOpsReadFile(req, res, urlObj, corsHeaders) {
+  const allowedRoots = getOpsAllowedRoots();
+  const rawPath = (urlObj.searchParams.get('path') || '').trim();
+  if (!rawPath) {
+    throw new HttpError(400, 'Missing required query parameter "path"');
+  }
+  const resolved = await resolveAllowedPath(rawPath, allowedRoots, config.deployRoot);
+
+  let st;
+  try {
+    st = await fsp.stat(resolved);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      throw new HttpError(404, `File not found: ${resolved}`);
+    }
+    throw new HttpError(500, `Failed to stat file: ${err.message}`);
+  }
+  if (!st.isFile()) {
+    throw new HttpError(400, `Path is not a regular file: ${resolved}`);
+  }
+  if (st.size > MAX_OPS_FILE_BYTES) {
+    throw new HttpError(413, `File exceeds maximum allowed size of 512KB (${st.size} bytes)`);
+  }
+
+  const buf = await fsp.readFile(resolved);
+  sendJson(
+    res,
+    200,
+    {
+      ok: true,
+      path: resolved,
+      content: buf.toString('utf8'),
+      bytes: buf.length,
+    },
+    corsHeaders
+  );
+}
+
+async function handleOpsWriteFile(req, res, corsHeaders) {
+  const allowedRoots = getOpsAllowedRoots();
+  const body = await readJsonBody(req, MAX_OPS_FILE_BYTES + 64 * 1024);
+  const rawPath = typeof body?.path === 'string' ? body.path.trim() : '';
+  if (!rawPath) {
+    throw new HttpError(400, 'Missing required field "path"');
+  }
+  if (typeof body?.content !== 'string') {
+    throw new HttpError(400, 'Missing required string field "content"');
+  }
+
+  const byteLen = Buffer.byteLength(body.content, 'utf8');
+  if (byteLen > MAX_OPS_FILE_BYTES) {
+    throw new HttpError(413, `File content exceeds maximum allowed size of 512KB (${byteLen} bytes)`);
+  }
+
+  const resolved = await resolveAllowedPath(rawPath, allowedRoots, config.deployRoot);
+  const bytes = await writeTextFileAtomic(resolved, body.content);
+  sendJson(res, 200, { ok: true, path: resolved, bytes }, corsHeaders);
+}
+
+function getOpsExecPresetSpec(presetId) {
+  const isWin = process.platform === 'win32';
+  const isMac = process.platform === 'darwin';
+
+  const specs = new Map([
+    [
+      'df-h',
+      isWin
+        ? {
+            cmd: 'powershell.exe',
+            args: [
+              '-NoProfile',
+              '-NonInteractive',
+              '-Command',
+              'Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{N="UsedGB";E={[math]::Round($_.Used/1GB,2)}}, @{N="FreeGB";E={[math]::Round($_.Free/1GB,2)}} -AutoSize',
+            ],
+          }
+        : { cmd: 'df', args: ['-h'] },
+    ],
+    [
+      'free-m',
+      isWin
+        ? {
+            builtin: () => {
+              const total = Math.round(os.totalmem() / (1024 * 1024));
+              const free = Math.round(os.freemem() / (1024 * 1024));
+              const used = Math.max(0, total - free);
+              return `               total        used        free\nMem:       ${String(total).padStart(9)}   ${String(used).padStart(9)}   ${String(free).padStart(9)}\n`;
+            },
+          }
+        : isMac
+          ? { cmd: 'vm_stat', args: [] }
+          : { cmd: 'free', args: ['-m'] },
+    ],
+    [
+      'uptime',
+      isWin
+        ? {
+            builtin: () => {
+              const sec = Math.floor(os.uptime());
+              const days = Math.floor(sec / 86400);
+              const hours = Math.floor((sec % 86400) / 3600);
+              const mins = Math.floor((sec % 3600) / 60);
+              const nowStr = new Date().toTimeString().slice(0, 8);
+              const load = (os.loadavg() || [0, 0, 0]).map((n) => Number(n || 0).toFixed(2)).join(', ');
+              return ` ${nowStr} up ${days} days, ${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}, host ${os.hostname()}, load average: ${load}\n`;
+            },
+          }
+        : { cmd: 'uptime', args: [] },
+    ],
+    [
+      'ps-node',
+      isWin
+        ? { cmd: 'tasklist', args: ['/FI', 'IMAGENAME eq node.exe'] }
+        : { cmd: 'ps', args: ['aux'] },
+    ],
+    ['docker-ps', { cmd: 'docker', args: ['ps'] }],
+    ['pm2-list', { cmd: 'pm2', args: ['list'] }],
+    ['nginx-test', { cmd: 'nginx', args: ['-t'] }],
+    [
+      'ss-ports',
+      isWin
+        ? { cmd: 'netstat', args: ['-ano', '-p', 'TCP'] }
+        : isMac
+          ? { cmd: 'lsof', args: ['-iTCP', '-sTCP:LISTEN', '-n', '-P'] }
+          : { cmd: 'ss', args: ['-tlnp'] },
+    ],
+  ]);
+
+  return specs.get(presetId) || null;
+}
+
+async function handleOpsExec(req, res, corsHeaders) {
+  const body = await readJsonBody(req, 32 * 1024);
+  const presetId = typeof body?.presetId === 'string' ? body.presetId.trim() : '';
+  const spec = getOpsExecPresetSpec(presetId);
+
+  if (!spec) {
+    sendJson(
+      res,
+      400,
+      { ok: false, error: 'Unsupported or disallowed presetId' },
+      corsHeaders
+    );
+    return;
+  }
+
+  const startMs = Date.now();
+
+  if (typeof spec.builtin === 'function') {
+    const stdout = spec.builtin();
+    sendJson(
+      res,
+      200,
+      {
+        ok: true,
+        presetId,
+        exitCode: 0,
+        stdout,
+        stderr: '',
+        durationMs: Math.max(1, Date.now() - startMs),
+      },
+      corsHeaders
+    );
+    return;
+  }
+
+  const result = await new Promise((resolve) => {
+    execFile(
+      spec.cmd,
+      spec.args,
+      {
+        timeout: 10_000,
+        maxBuffer: 256 * 1024,
+        shell: false,
+        windowsHide: true,
+      },
+      (err, stdout, stderr) => {
+        const durationMs = Math.max(1, Date.now() - startMs);
+        if (!err) {
+          resolve({
+            exitCode: 0,
+            stdout: String(stdout || ''),
+            stderr: String(stderr || ''),
+            durationMs,
+          });
+          return;
+        }
+        const exitCode = typeof err.code === 'number'
+          ? err.code
+          : (err.code === 'ENOENT' ? 127 : 1);
+        const errText = err.code === 'ENOENT'
+          ? `Command "${spec.cmd}" is not installed on this host`
+          : (stderr ? String(stderr) : (err.message || 'Command execution failed'));
+        resolve({
+          exitCode,
+          stdout: String(stdout || ''),
+          stderr: errText,
+          durationMs,
+        });
+      }
+    );
+  });
+
+  sendJson(
+    res,
+    200,
+    {
+      ok: true,
+      presetId,
+      exitCode: result.exitCode,
+      stdout: result.stdout,
+      stderr: result.stderr,
+      durationMs: result.durationMs,
+    },
+    corsHeaders
+  );
+}
+
+/* ---- Server-Side Alert Webhook Dispatcher ---- */
+
+async function handleTestAlertWebhook(req, res, corsHeaders) {
+  const body = await readJsonBody(req, 128 * 1024);
+  const webhook = body?.webhook && typeof body.webhook === 'object' ? body.webhook : null;
+  if (!webhook) {
+    throw new HttpError(400, 'Missing required "webhook" object');
+  }
+
+  const rawUrl = typeof webhook.url === 'string' ? webhook.url.trim() : '';
+  if (!/^https?:\/\//i.test(rawUrl)) {
+    throw new HttpError(400, 'Webhook URL must start with http:// or https://');
+  }
+
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(rawUrl);
+    if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+      throw new Error('Invalid protocol');
+    }
+  } catch {
+    throw new HttpError(400, 'Invalid webhook URL');
+  }
+
+  const channel = String(webhook.channel || 'generic').trim().toLowerCase();
+  const secret = typeof webhook.secret === 'string' ? webhook.secret.trim() : '';
+  const sample = body?.samplePayload && typeof body.samplePayload === 'object' ? body.samplePayload : {};
+  const title = String(sample.title || 'MCP Relay 测试告警');
+  const severity = String(sample.severity || 'info');
+  const message = String(sample.message || '这是一条来自 MCP Relay Agent 的测试告警通知。');
+  const node = String(sample.node || config.nodeId || os.hostname());
+  const ts = String(sample.ts || new Date().toISOString());
+  const textBody = `[${severity.toUpperCase()}] ${title}\nNode: ${node}\nTime: ${ts}\n${message}`;
+
+  let payloadObj;
+  const headers = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'User-Agent': `mcp-relay-agent/${AGENT_VERSION}`,
+  };
+
+  if (channel === 'feishu') {
+    payloadObj = {
+      msg_type: 'text',
+      content: { text: textBody },
+    };
+    if (secret) {
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const sign = crypto
+        .createHmac('sha256', `${timestamp}\n${secret}`)
+        .update('')
+        .digest('base64');
+      payloadObj.timestamp = timestamp;
+      payloadObj.sign = sign;
+    }
+  } else if (channel === 'dingtalk') {
+    payloadObj = {
+      msgtype: 'text',
+      text: { content: textBody },
+    };
+    if (secret) {
+      const timestamp = String(Date.now());
+      const sign = crypto
+        .createHmac('sha256', secret)
+        .update(`${timestamp}\n${secret}`)
+        .digest('base64');
+      parsedUrl.searchParams.set('timestamp', timestamp);
+      parsedUrl.searchParams.set('sign', sign);
+    }
+  } else if (channel === 'wecom') {
+    payloadObj = {
+      msgtype: 'text',
+      text: { content: textBody },
+    };
+  } else if (channel === 'discord') {
+    payloadObj = {
+      content: `**${title}** (${severity.toUpperCase()})\nNode: \`${node}\` · ${ts}\n${message}`,
+    };
+  } else if (channel === 'telegram') {
+    payloadObj = {
+      text: `*${title}* (${severity.toUpperCase()})\nNode: \`${node}\`\nTime: ${ts}\n${message}`,
+      parse_mode: 'Markdown',
+      ...(webhook.chatId ? { chat_id: webhook.chatId } : {}),
+    };
+  } else if (channel === 'bark') {
+    payloadObj = {
+      title,
+      body: `[${node}] ${message}`,
+    };
+  } else {
+    payloadObj = {
+      event: 'test',
+      title,
+      severity,
+      message,
+      node,
+      ts,
+      source: 'mcp-relay-agent',
+    };
+  }
+
+  const payloadJson = JSON.stringify(payloadObj);
+  if (channel === 'generic' && secret) {
+    headers['X-MCP-Relay-Signature'] = `sha256=${crypto.createHmac('sha256', secret).update(payloadJson).digest('hex')}`;
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
+  const startMs = Date.now();
+
+  try {
+    const resp = await fetch(parsedUrl.toString(), {
+      method: 'POST',
+      headers,
+      body: payloadJson,
+      signal: controller.signal,
+    });
+    const text = await resp.text();
+    const latencyMs = Math.max(1, Date.now() - startMs);
+    sendJson(
+      res,
+      200,
+      {
+        ok: resp.ok,
+        httpStatus: resp.status,
+        latencyMs,
+        responsePreview: text.slice(0, 400),
+      },
+      corsHeaders
+    );
+  } catch (err) {
+    const latencyMs = Math.max(1, Date.now() - startMs);
+    const errMsg = err?.name === 'AbortError'
+      ? 'Webhook request timed out after 10000ms'
+      : (err?.message || String(err));
+    sendJson(
+      res,
+      502,
+      {
+        ok: false,
+        httpStatus: 0,
+        latencyMs,
+        error: errMsg,
+        responsePreview: errMsg.slice(0, 400),
+      },
+      corsHeaders
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 /* ============================================================================
@@ -2220,6 +3707,14 @@ async function routeRequest(req, res) {
   const providedToken = extractRequestToken(req, urlObj, isSseGet);
 
   if (!isAuthorizedToken(providedToken)) {
+    recordAudit({
+      type: 'auth_fail',
+      actor: getClientIp(req),
+      target: `${req.method} ${pathname}`,
+      status: 'error',
+      latencyMs: 0,
+      detail: 'Unauthorized: invalid or missing Bearer token',
+    });
     sendJson(
       res,
       401,
@@ -2240,6 +3735,56 @@ async function routeRequest(req, res) {
   }
   if (pathname === '/api/diagnostics' && req.method === 'POST') {
     await handleDiagnostics(req, res, corsHeaders);
+    return;
+  }
+  if (pathname === '/api/audit' && req.method === 'GET') {
+    await handleGetAudit(req, res, urlObj, corsHeaders);
+    return;
+  }
+  if (pathname === '/api/agent-configs/push' && req.method === 'POST') {
+    await handlePushAgentConfigs(req, res, corsHeaders);
+    return;
+  }
+  if (pathname === '/api/cron' && req.method === 'GET') {
+    await handleListCronJobs(req, res, corsHeaders);
+    return;
+  }
+  if (pathname === '/api/cron' && req.method === 'POST') {
+    await handleSaveCronJob(req, res, corsHeaders);
+    return;
+  }
+  const cronRunMatch = pathname.match(/^\/api\/cron\/([^/]+)\/run$/);
+  if (cronRunMatch && req.method === 'POST') {
+    await handleRunCronJob(req, res, decodeURIComponent(cronRunMatch[1]), corsHeaders);
+    return;
+  }
+  const cronDelMatch = pathname.match(/^\/api\/cron\/([^/]+)$/);
+  if (cronDelMatch && req.method === 'DELETE') {
+    await handleDeleteCronJob(req, res, decodeURIComponent(cronDelMatch[1]), corsHeaders);
+    return;
+  }
+  if (pathname === '/api/ops/metrics' && req.method === 'GET') {
+    await handleOpsMetrics(req, res, corsHeaders);
+    return;
+  }
+  if (pathname === '/api/ops/files' && req.method === 'GET') {
+    await handleOpsListFiles(req, res, urlObj, corsHeaders);
+    return;
+  }
+  if (pathname === '/api/ops/file' && req.method === 'GET') {
+    await handleOpsReadFile(req, res, urlObj, corsHeaders);
+    return;
+  }
+  if (pathname === '/api/ops/file' && req.method === 'PUT') {
+    await handleOpsWriteFile(req, res, corsHeaders);
+    return;
+  }
+  if (pathname === '/api/ops/exec' && req.method === 'POST') {
+    await handleOpsExec(req, res, corsHeaders);
+    return;
+  }
+  if (pathname === '/api/alerts/test' && req.method === 'POST') {
+    await handleTestAlertWebhook(req, res, corsHeaders);
     return;
   }
   if (pathname === '/api/workbench/state' && req.method === 'GET') {
@@ -2299,6 +3844,10 @@ async function routeRequest(req, res) {
     }
     if (sub === 'restart' && req.method === 'POST') {
       await handleRestartMcp(req, res, idOrSlug, corsHeaders);
+      return;
+    }
+    if (sub === 'env' && req.method === 'POST') {
+      await handleUpdateMcpEnv(req, res, idOrSlug, corsHeaders);
       return;
     }
     if (sub === 'inspect' && req.method === 'POST') {
@@ -2371,6 +3920,8 @@ async function shutdown(signal) {
   shuttingDown = true;
   console.log(`\n[mcp-relay-agent] Received ${signal}, shutting down cleanly...`);
 
+  stopCronScheduler();
+
   // Close all active SSE streams so server.close() resolves promptly
   for (const sid of [...sseSessions.keys()]) {
     closeSseSession(sid);
@@ -2390,6 +3941,8 @@ async function shutdown(signal) {
 
   await Promise.allSettled([
     ...stopProcs,
+    registrySaveQueue,
+    cronSaveQueue,
     new Promise((resolve) => server.close(() => resolve())),
   ]);
 
@@ -2403,6 +3956,8 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 async function boot() {
   await ensureDirectoriesAndToken();
   await restoreRegistry();
+  await loadCronJobs();
+  startCronScheduler();
   // Warm runtime probe cache asynchronously
   probeRuntimes(true).catch(() => {});
 

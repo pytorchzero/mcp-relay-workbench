@@ -824,6 +824,18 @@
             source: 'rpc',
             message: 'tools/call ' + toolName + ' args=' + JSON.stringify(argsObj || {}) + ' -> 200 OK (' + latencyMs + 'ms)'
           });
+          if (typeof st.appendAuditEvent === 'function') {
+            st.appendAuditEvent({
+              serverId: (server && server.id) || mcp.serverId || '',
+              serverName: (server && server.name) || 'mock',
+              type: 'tool_call',
+              actor: 'workbench-playground',
+              target: mcp.name + ' :: ' + toolName,
+              status: 'ok',
+              latencyMs: latencyMs,
+              detail: '工具调用成功'
+            });
+          }
           logConsole('INFO', (server && server.name) || 'mock', 'rpc', mcp.name + ' :: ' + toolName + '() -> OK (' + latencyMs + 'ms)', 'logs');
           return { ok: true, latencyMs: latencyMs, result: result };
         });
@@ -1438,6 +1450,18 @@
       };
 
       var instance = existing && st ? st.updateMcp(existing.id, mcpPatch) : (st ? st.addMcp(mcpPatch) : mcpPatch);
+      if (st && typeof st.appendAuditEvent === 'function') {
+        st.appendAuditEvent({
+          serverId: server.id,
+          serverName: server.name,
+          type: 'deploy',
+          actor: 'workbench',
+          target: instance.name + ' (' + exposedProtocol + ')',
+          status: 'ok',
+          latencyMs: 1760,
+          detail: 'Mock 部署完成 -> ' + instance.endpointUrl
+        });
+      }
       logConsole('SUCCESS', server.name, 'deploy', '部署成功: ' + instance.name + ' -> ' + instance.endpointUrl + ' (' + instance.toolsCount + ' tools)', 'logs');
       return { ok: true, instance: instance, steps: stepsOut };
     });
@@ -1459,6 +1483,9 @@
       });
     }
 
+    var rawEnv = payload.env && typeof payload.env === 'object' ? Object.assign({}, payload.env) : {};
+    var resolvedEnv = (st && typeof st.resolveVaultReferences === 'function') ? st.resolveVaultReferences(rawEnv) : rawEnv;
+
     var body = {
       name: meta.cleanName,
       slug: meta.slug,
@@ -1475,7 +1502,7 @@
       args: Array.isArray(payload.args)
         ? payload.args
         : (typeof payload.args === 'string' && payload.args.trim() ? payload.args.trim().split(/\s+/) : []),
-      env: payload.env && typeof payload.env === 'object' ? payload.env : {},
+      env: resolvedEnv,
       installCmd: payload.installCmd || '',
       autoRestart: payload.autoRestart !== undefined ? Boolean(payload.autoRestart) : true
     };
@@ -1497,6 +1524,10 @@
           return m.serverId === server.id && (m.slug === meta.slug || (data.instance && m.remoteId === data.instance.id));
         }) : null;
         var normalized = normalizeLiveMcp(server, data.instance || body, existing);
+        // Preserve ${VAULT.*} reference syntax in local workbench state for Vault dependency tracking
+        if (rawEnv && Object.keys(rawEnv).length > 0) {
+          normalized.env = Object.assign({}, normalized.env || {}, rawEnv);
+        }
         var saved = existing && st ? st.updateMcp(existing.id, normalized) : (st ? st.addMcp(normalized) : normalized);
         if (st) {
           st.upsertTransfer({ id: meta.txId, progress: 100, speed: 'Done', status: 'done' });
@@ -1655,6 +1686,432 @@
         st.upsertSkillSync(slug, server.id, null);
       }
       return { ok: true, deletedSlug: slug };
+    });
+  };
+
+  /* ---- Extended Modules APIs (Agent Configs, Vault Rotation, Cron, Ops, Audit, Alerts) ---- */
+
+  var mockOpsFilesStore = {};
+
+  adapter.pushAgentConfigToServer = function (serverInput, payload) {
+    var server = resolveServer(serverInput);
+    if (!server) return Promise.reject(new Error('请先选择目标服务器节点'));
+    var body = payload || {};
+    var files = Array.isArray(body.files) ? body.files : [];
+    var targetDirs = Array.isArray(body.targetDirs) && body.targetDirs.length ? body.targetDirs : ['~'];
+
+    if (isLiveMode()) {
+      logConsole('INFO', server.name, 'agent-configs', '正在推送 ' + files.length + ' 份 Agent 配置文件至 ' + server.name + ' ...', 'logs');
+      return liveFetch(server, '/api/agent-configs/push', {
+        method: 'POST',
+        body: { files: files, targetDirs: targetDirs },
+        timeoutMs: 20000
+      }).then(function (res) {
+        var d = res.data || {};
+        logConsole('SUCCESS', server.name, 'agent-configs', '已推送 ' + files.length + ' 份配置至 ' + server.name, 'logs');
+        return { ok: true, written: Array.isArray(d.written) ? d.written : [], syncedAt: d.syncedAt || new Date().toISOString() };
+      });
+    }
+
+    return sleep(280).then(function () {
+      var nowIso = new Date().toISOString();
+      var written = [];
+      targetDirs.forEach(function (dir) {
+        files.forEach(function (f) {
+          var p = String(f.path || 'CLAUDE.md');
+          written.push({ path: dir === '~' ? ('~/' + p.replace(/^~\//, '')) : (dir.replace(/\/+$/, '') + '/' + p.replace(/^\/+/, '')), bytes: String(f.content || '').length });
+        });
+      });
+      logConsole('SUCCESS', server.name, 'agent-configs', '[Mock] 已推送 ' + written.length + ' 个配置文件至 ' + server.name, 'logs');
+      return { ok: true, written: written, syncedAt: nowIso };
+    });
+  };
+
+  adapter.updateMcpEnvAndRestart = function (serverInput, mcpId, envPatch) {
+    var server = resolveServer(serverInput);
+    var st = getStore();
+    var mcp = findStoredMcp(mcpId);
+    if (!server && mcp && st) server = st.getServerById(mcp.serverId);
+    if (!server) return Promise.reject(new Error('无法确定 MCP 所属服务器节点'));
+
+    var patchObj = envPatch && typeof envPatch === 'object' ? Object.assign({}, envPatch) : {};
+    var resolvedPatch = (st && typeof st.resolveVaultReferences === 'function')
+      ? st.resolveVaultReferences(patchObj)
+      : patchObj;
+
+    if (isLiveMode()) {
+      var remoteId = encodeURIComponent(getRemoteMcpId(mcpId));
+      return liveFetch(server, '/api/mcps/' + remoteId + '/env', {
+        method: 'POST',
+        body: { env: resolvedPatch, restart: true },
+        timeoutMs: 30000
+      }).then(function (res) {
+        var d = res.data || {};
+        if (st && mcp) {
+          var nextEnv = Object.assign({}, mcp.env || {}, patchObj);
+          var inst = d.instance ? normalizeLiveMcp(server, d.instance, mcp) : null;
+          st.updateMcp(mcp.id, Object.assign({}, inst || {}, { env: nextEnv }));
+        }
+        logConsole('SUCCESS', server.name, 'vault', '已更新环境变量并热重启: ' + ((mcp && mcp.name) || mcpId), 'logs');
+        return { ok: true, instance: (mcp && st) ? st.getMcpById(mcp.id) : (d.instance || null), restarted: true };
+      });
+    }
+
+    return sleep(320).then(function () {
+      if (!mcp) return { ok: false, error: '未找到目标 MCP 实例' };
+      var nextEnv = Object.assign({}, mcp.env || {}, patchObj);
+      var newPid = mcp.status === 'stopped' ? null : (14000 + Math.floor(Math.random() * 32000));
+      var updated = st.updateMcp(mcp.id, { env: nextEnv, pid: newPid, status: mcp.status === 'stopped' ? 'stopped' : 'running', uptimeSec: 1 });
+      st.appendMcpLog(mcp.id, { level: 'INFO', source: 'vault', message: 'Env rotated (' + Object.keys(patchObj).join(', ') + ') and restarted (PID ' + (newPid || '-') + ')' });
+      if (typeof st.appendAuditEvent === 'function') {
+        st.appendAuditEvent({
+          serverId: server.id,
+          serverName: server.name,
+          type: 'lifecycle',
+          actor: 'vault-rotation',
+          target: mcp.name,
+          status: 'ok',
+          latencyMs: 310,
+          detail: '密钥轮换完成并热重启 (' + Object.keys(patchObj).join(', ') + ')'
+        });
+      }
+      logConsole('SUCCESS', server.name, 'vault', '[Mock] 已更新环境变量并重启 ' + mcp.name, 'logs');
+      return { ok: true, instance: updated, restarted: true };
+    });
+  };
+
+  adapter.listCronJobs = function (serverInput) {
+    var server = resolveServer(serverInput);
+    var st = getStore();
+    if (!server) return Promise.resolve({ ok: true, jobs: [] });
+    if (isLiveMode()) {
+      return liveFetch(server, '/api/cron', { method: 'GET', timeoutMs: 10000 }).then(function (res) {
+        var jobs = Array.isArray(res.data && res.data.jobs) ? res.data.jobs : [];
+        return { ok: true, jobs: jobs };
+      });
+    }
+    return sleep(150).then(function () {
+      var jobs = (st ? st.getState().cronJobs || [] : []).filter(function (j) { return j.serverId === server.id; });
+      return { ok: true, jobs: jobs };
+    });
+  };
+
+  adapter.saveCronJob = function (serverInput, job) {
+    var server = resolveServer(serverInput);
+    var st = getStore();
+    var jobObj = Object.assign({}, job || {});
+    if (server && !jobObj.serverId) jobObj.serverId = server.id;
+
+    if (isLiveMode() && server) {
+      return liveFetch(server, '/api/cron', { method: 'POST', body: jobObj, timeoutMs: 15000 }).then(function (res) {
+        var savedRemote = (res.data && res.data.job) || jobObj;
+        var saved = st && typeof st.addCronJob === 'function' ? st.addCronJob(Object.assign({}, savedRemote, { serverId: server.id })) : savedRemote;
+        logConsole('SUCCESS', server.name, 'cron', '已同步定时任务至远端 Agent: ' + saved.name, 'logs');
+        return { ok: true, job: saved };
+      });
+    }
+
+    return sleep(180).then(function () {
+      var saved = st && typeof st.addCronJob === 'function' ? st.addCronJob(jobObj) : jobObj;
+      logConsole('SUCCESS', (server && server.name) || 'local', 'cron', '[Mock] 已保存定时任务: ' + saved.name, 'logs');
+      return { ok: true, job: saved };
+    });
+  };
+
+  adapter.deleteCronJob = function (serverInput, jobId) {
+    var server = resolveServer(serverInput);
+    var st = getStore();
+    if (isLiveMode() && server) {
+      return liveFetch(server, '/api/cron/' + encodeURIComponent(jobId), { method: 'DELETE', timeoutMs: 10000 }).then(function () {
+        if (st && typeof st.deleteCronJob === 'function') st.deleteCronJob(jobId);
+        logConsole('WARN', server.name, 'cron', '已从远端删除定时任务: ' + jobId, 'logs');
+        return { ok: true, deletedId: jobId };
+      });
+    }
+    return sleep(140).then(function () {
+      if (st && typeof st.deleteCronJob === 'function') st.deleteCronJob(jobId);
+      return { ok: true, deletedId: jobId };
+    });
+  };
+
+  adapter.runCronJobNow = function (serverInput, jobId) {
+    var server = resolveServer(serverInput);
+    var st = getStore();
+    var job = st ? (st.getState().cronJobs || []).find(function (j) { return j.id === jobId; }) : null;
+    if (!server && job && st) server = st.getServerById(job.serverId);
+
+    if (isLiveMode() && server) {
+      return liveFetch(server, '/api/cron/' + encodeURIComponent(jobId) + '/run', { method: 'POST', timeoutMs: 60000 }).then(function (res) {
+        var d = res.data || {};
+        if (st && job && typeof st.updateCronJob === 'function') {
+          st.updateCronJob(job.id, {
+            lastRunAt: d.ranAt || new Date().toISOString(),
+            lastStatus: d.ok === false ? 'error' : 'ok',
+            lastLatencyMs: d.latencyMs || res.elapsed,
+            lastOutput: typeof d.output === 'string' ? d.output : JSON.stringify(d.results || d, null, 2),
+            runCount: (Number(job.runCount) || 0) + 1
+          });
+        }
+        logConsole(d.ok === false ? 'ERROR' : 'SUCCESS', server.name, 'cron', '立即执行定时任务 ' + ((job && job.name) || jobId) + ' (' + (d.latencyMs || res.elapsed) + 'ms)', 'logs');
+        return { ok: d.ok !== false, latencyMs: d.latencyMs || res.elapsed, results: d.results || [], output: d.output || JSON.stringify(d.results || d, null, 2) };
+      });
+    }
+
+    return sleep(340).then(function () {
+      if (!job) return { ok: false, error: '未找到定时任务' };
+      var steps = Array.isArray(job.steps) ? job.steps : [];
+      var results = steps.map(function (step) {
+        var mcp = st ? (st.getState().mcps.find(function (m) { return m.id === step.mcpId || m.slug === step.mcpSlug; })) : null;
+        return {
+          mcpSlug: step.mcpSlug || (mcp && mcp.slug) || 'mcp',
+          toolName: step.toolName || 'ping',
+          ok: true,
+          latencyMs: 25 + Math.floor(Math.random() * 40),
+          result: synthesizeMockToolResult(server || { name: 'mock-node' }, mcp || { name: step.mcpSlug || 'mcp', endpointUrl: '' }, step.toolName, step.arguments || {})
+        };
+      });
+      var totalMs = results.reduce(function (acc, r) { return acc + r.latencyMs; }, 0) || 32;
+      var outputStr = JSON.stringify(results.map(function (r) { return { tool: r.mcpSlug + '::' + r.toolName, ok: r.ok, latencyMs: r.latencyMs }; }), null, 2);
+      if (st && typeof st.updateCronJob === 'function') {
+        st.updateCronJob(job.id, {
+          lastRunAt: new Date().toISOString(),
+          lastStatus: 'ok',
+          lastLatencyMs: totalMs,
+          lastOutput: outputStr,
+          runCount: (Number(job.runCount) || 0) + 1
+        });
+      }
+      if (st && typeof st.appendAuditEvent === 'function') {
+        st.appendAuditEvent({
+          serverId: (server && server.id) || job.serverId || '',
+          serverName: (server && server.name) || 'mock',
+          type: 'cron',
+          actor: 'manual-trigger',
+          target: job.name,
+          status: 'ok',
+          latencyMs: totalMs,
+          detail: '手动触发完成 (' + results.length + ' 步)'
+        });
+      }
+      logConsole('SUCCESS', (server && server.name) || 'mock', 'cron', '[Mock] 定时任务执行完成: ' + job.name + ' (' + totalMs + 'ms)', 'logs');
+      return { ok: true, latencyMs: totalMs, results: results, output: outputStr };
+    });
+  };
+
+  adapter.fetchNodeMetrics = function (serverInput) {
+    var server = resolveServer(serverInput);
+    var st = getStore();
+    if (!server) return Promise.reject(new Error('请先选择目标服务器节点'));
+
+    if (isLiveMode()) {
+      return liveFetch(server, '/api/ops/metrics', { method: 'GET', timeoutMs: 10000 }).then(function (res) {
+        return Object.assign({ ok: true }, res.data || {});
+      });
+    }
+
+    return sleep(180).then(function () {
+      var hosted = (st ? st.getState().mcps : []).filter(function (m) { return m.serverId === server.id; });
+      var isOff = server.agentState === 'offline';
+      var cpuPct = isOff ? 0 : Number((14 + Math.random() * 26).toFixed(1));
+      var memTotalMb = 8192;
+      var memUsedMb = isOff ? 0 : (2400 + Math.floor(Math.random() * 1400));
+      var diskTotalGb = 200;
+      var diskFreeGb = Number(server.diskFreeGb) || 64.2;
+      return {
+        ok: !isOff,
+        hostname: server.name,
+        platform: 'linux x64',
+        cpuCores: 4,
+        cpuPct: cpuPct,
+        loadavg: isOff ? [0, 0, 0] : [Number((0.35 + Math.random() * 0.6).toFixed(2)), 0.52, 0.48],
+        memTotalMb: memTotalMb,
+        memUsedMb: memUsedMb,
+        memPct: isOff ? 0 : Number(((memUsedMb / memTotalMb) * 100).toFixed(1)),
+        diskTotalGb: diskTotalGb,
+        diskFreeGb: diskFreeGb,
+        diskUsedPct: Number((((diskTotalGb - diskFreeGb) / diskTotalGb) * 100).toFixed(1)),
+        uptimeSec: isOff ? 0 : (86400 * 14 + Math.floor(Date.now() / 1000) % 86400),
+        agentRssMb: isOff ? 0 : 44,
+        processes: hosted.map(function (m) {
+          return {
+            id: m.id,
+            slug: m.slug,
+            name: m.name,
+            status: m.status,
+            pid: m.pid,
+            cpuPct: m.status === 'running' ? (m.cpuPct || 3.2) : 0,
+            memoryMb: m.status === 'running' ? (m.memoryMb || 48) : 0,
+            uptimeSec: m.status === 'running' ? (m.uptimeSec || 3600) : 0
+          };
+        }),
+        ts: new Date().toISOString()
+      };
+    });
+  };
+
+  adapter.listRemoteOpsFiles = function (serverInput, dir) {
+    var server = resolveServer(serverInput);
+    if (!server) return Promise.reject(new Error('请先选择目标服务器节点'));
+    var reqDir = String(dir || '').trim();
+    if (isLiveMode()) {
+      return liveFetch(server, '/api/ops/files?dir=' + encodeURIComponent(reqDir), { method: 'GET', timeoutMs: 10000 }).then(function (res) {
+        return Object.assign({ ok: true }, res.data || {});
+      });
+    }
+    return sleep(150).then(function () {
+      var root = server.deployRoot || '/opt/mcp-relay';
+      var baseDir = reqDir || root;
+      var entries = [
+        { name: 'agent-config.json', path: baseDir.replace(/\/+$/, '') + '/agent-config.json', type: 'file', size: 428, mtime: new Date().toISOString() },
+        { name: 'registry.json', path: baseDir.replace(/\/+$/, '') + '/registry.json', type: 'file', size: 2840, mtime: new Date().toISOString() },
+        { name: 'cron-jobs.json', path: baseDir.replace(/\/+$/, '') + '/cron-jobs.json', type: 'file', size: 1120, mtime: new Date().toISOString() },
+        { name: '.env', path: baseDir.replace(/\/+$/, '') + '/.env', type: 'file', size: 196, mtime: new Date().toISOString() },
+        { name: 'instances', path: baseDir.replace(/\/+$/, '') + '/instances', type: 'dir', size: 0, mtime: new Date().toISOString() }
+      ];
+      return { ok: true, dir: baseDir, entries: entries };
+    });
+  };
+
+  adapter.readRemoteOpsFile = function (serverInput, filePath) {
+    var server = resolveServer(serverInput);
+    if (!server) return Promise.reject(new Error('请先选择目标服务器节点'));
+    if (isLiveMode()) {
+      return liveFetch(server, '/api/ops/file?path=' + encodeURIComponent(filePath), { method: 'GET', timeoutMs: 12000 }).then(function (res) {
+        return Object.assign({ ok: true }, res.data || {});
+      });
+    }
+    return sleep(140).then(function () {
+      var key = server.id + '::' + filePath;
+      if (Object.prototype.hasOwnProperty.call(mockOpsFilesStore, key)) {
+        return { ok: true, path: filePath, content: mockOpsFilesStore[key], bytes: mockOpsFilesStore[key].length };
+      }
+      var content = filePath.indexOf('.env') >= 0
+        ? 'NODE_ENV=production\nLOG_LEVEL=info\nTZ=Asia/Shanghai\nMCP_RELAY_PORT=' + (server.gatewayPort || 8443) + '\n'
+        : JSON.stringify({ node: server.name, deployRoot: server.deployRoot || '/opt/mcp-relay', port: server.gatewayPort || 8443, cors: true, updatedAt: new Date().toISOString() }, null, 2);
+      return { ok: true, path: filePath, content: content, bytes: content.length };
+    });
+  };
+
+  adapter.writeRemoteOpsFile = function (serverInput, filePath, content) {
+    var server = resolveServer(serverInput);
+    if (!server) return Promise.reject(new Error('请先选择目标服务器节点'));
+    if (isLiveMode()) {
+      return liveFetch(server, '/api/ops/file', {
+        method: 'PUT',
+        body: { path: filePath, content: String(content || '') },
+        timeoutMs: 15000
+      }).then(function (res) {
+        logConsole('SUCCESS', server.name, 'ops', '已保存远端文件: ' + filePath, 'logs');
+        return Object.assign({ ok: true }, res.data || {});
+      });
+    }
+    return sleep(180).then(function () {
+      var str = String(content || '');
+      mockOpsFilesStore[server.id + '::' + filePath] = str;
+      logConsole('SUCCESS', server.name, 'ops', '[Mock] 已保存远端文件: ' + filePath + ' (' + str.length + ' B)', 'logs');
+      return { ok: true, path: filePath, bytes: str.length };
+    });
+  };
+
+  adapter.execNodePresetCmd = function (serverInput, presetId) {
+    var server = resolveServer(serverInput);
+    if (!server) return Promise.reject(new Error('请先选择目标服务器节点'));
+    if (isLiveMode()) {
+      return liveFetch(server, '/api/ops/exec', {
+        method: 'POST',
+        body: { presetId: presetId },
+        timeoutMs: 20000
+      }).then(function (res) {
+        logConsole('INFO', server.name, 'ops', '执行快捷运维命令 [' + presetId + '] -> exit ' + ((res.data && res.data.exitCode) || 0), 'logs');
+        return Object.assign({ ok: true }, res.data || {});
+      });
+    }
+    return sleep(240).then(function () {
+      var mockOutputs = {
+        'df-h': 'Filesystem      Size  Used Avail Use% Mounted on\n/dev/vda1       200G  136G   64G  68% /\ntmpfs           4.0G   12M  4.0G   1% /dev/shm',
+        'free-m': '               total        used        free      shared  buff/cache   available\nMem:            8192        2840        1910         124        3442        4960\nSwap:           2048           0        2048',
+        'uptime': ' 14:28:11 up 14 days,  6:42,  1 user,  load average: 0.42, 0.51, 0.48',
+        'ps-node': 'USER       PID %CPU %MEM    VSZ   RSS COMMAND\nroot     18102  0.8  0.5 842100 45120 node /opt/mcp-relay/agent/server.mjs\nroot     18422  4.2  0.6 781220 49152 node dist/index.js /data/workspace',
+        'docker-ps': 'CONTAINER ID   IMAGE            STATUS          PORTS                    NAMES\n9a2f8c1d4b0e   node:22-alpine   Up 14 days      0.0.0.0:8443->8443/tcp   mcp-relay-agent',
+        'pm2-list': '┌────┬─────────────────┬─────────┬──────┬──────────┐\n│ id │ name            │ status  │ cpu  │ memory   │\n├────┼─────────────────┼─────────┼──────┼──────────┤\n│ 0  │ mcp-relay-agent │ online  │ 0.6% │ 44.2mb   │\n└────┴─────────────────┴─────────┴──────┴──────────┘',
+        'nginx-test': 'nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful',
+        'ss-ports': 'State   Recv-Q  Send-Q  Local Address:Port   Peer Address:Port  Process\nLISTEN  0       511     0.0.0.0:8443         0.0.0.0:*          users:(("node",pid=18102,fd=21))\nLISTEN  0       128     0.0.0.0:22           0.0.0.0:*          users:(("sshd",pid=912,fd=3))'
+      };
+      if (!Object.prototype.hasOwnProperty.call(mockOutputs, presetId)) {
+        return Promise.reject(new Error('不允许执行未在安全白名单内的命令预设: ' + presetId));
+      }
+      return { ok: true, presetId: presetId, exitCode: 0, stdout: mockOutputs[presetId], stderr: '', durationMs: 42 };
+    });
+  };
+
+  adapter.fetchAuditEvents = function (serverInput, limit) {
+    var server = resolveServer(serverInput);
+    var st = getStore();
+    var lim = Math.min(500, Math.max(10, Number(limit) || 200));
+
+    if (isLiveMode() && server) {
+      return liveFetch(server, '/api/audit?limit=' + lim, { method: 'GET', timeoutMs: 10000 }).then(function (res) {
+        var rawEvents = Array.isArray(res.data && res.data.events) ? res.data.events : [];
+        var normalized = rawEvents.map(function (ev) {
+          return Object.assign({}, ev, { serverId: ev.serverId || server.id, serverName: ev.serverName || server.name });
+        });
+        if (st && typeof st.setAuditEvents === 'function') {
+          var existing = (st.getState().auditEvents || []).filter(function (e) { return e.serverId !== server.id; });
+          st.setAuditEvents(normalized.concat(existing));
+        }
+        return { ok: true, events: normalized };
+      });
+    }
+
+    return sleep(140).then(function () {
+      var all = (st ? st.getState().auditEvents : []) || [];
+      var filtered = server ? all.filter(function (e) { return !e.serverId || e.serverId === server.id; }) : all;
+      return { ok: true, events: filtered.slice(0, lim) };
+    });
+  };
+
+  adapter.sendAlertWebhookTest = function (serverInput, webhook, samplePayload) {
+    var server = resolveServer(serverInput);
+    var st = getStore();
+    var wh = Object.assign({}, webhook || {});
+    if (st && typeof st.resolveVaultReferences === 'function') {
+      if (wh.secret) wh.secret = st.resolveVaultReferences(wh.secret);
+      if (wh.url) wh.url = st.resolveVaultReferences(wh.url);
+    }
+    var payload = samplePayload || {
+      title: 'MCP Relay 测试告警',
+      severity: 'info',
+      message: '这是一条来自 MCP Relay Workbench 的测试告警通知，用于验证通道连通性。',
+      node: (server && server.name) || 'workbench',
+      ts: new Date().toISOString()
+    };
+
+    if (isLiveMode() && server) {
+      return liveFetch(server, '/api/alerts/test', {
+        method: 'POST',
+        body: { webhook: wh, samplePayload: payload },
+        timeoutMs: 15000
+      }).then(function (res) {
+        var d = res.data || {};
+        var statusText = 'HTTP ' + (d.httpStatus || 200) + ' (' + (d.latencyMs || res.elapsed) + 'ms)';
+        if (st && webhook && webhook.id && typeof st.updateAlertWebhook === 'function') {
+          st.updateAlertWebhook(webhook.id, { lastSentAt: new Date().toISOString(), lastStatus: statusText });
+        }
+        logConsole('SUCCESS', server.name, 'alerts', '测试告警推送成功 [' + (wh.name || wh.channel) + '] -> ' + statusText, 'logs');
+        return { ok: true, httpStatus: d.httpStatus || 200, latencyMs: d.latencyMs || res.elapsed, responsePreview: d.responsePreview || 'OK' };
+      });
+    }
+
+    return sleep(260).then(function () {
+      if (!wh.url || !/^https?:\/\//i.test(wh.url)) {
+        return Promise.reject(new Error('Webhook URL 必须以 http:// 或 https:// 开头'));
+      }
+      var statusText = '200 OK (Mock 模拟送达)';
+      if (st && webhook && webhook.id && typeof st.updateAlertWebhook === 'function') {
+        st.updateAlertWebhook(webhook.id, { lastSentAt: new Date().toISOString(), lastStatus: statusText });
+      }
+      logConsole('SUCCESS', (server && server.name) || 'mock', 'alerts', '[Mock] 已推送测试告警至 ' + (wh.name || wh.channel), 'logs');
+      return { ok: true, httpStatus: 200, latencyMs: 84, responsePreview: '{"code":0,"msg":"success (mock)"}' };
     });
   };
 

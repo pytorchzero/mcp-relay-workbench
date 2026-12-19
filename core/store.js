@@ -298,6 +298,14 @@
       servers: [],
       mcps: [],
       skills: [],
+      agentRules: [],
+      agentProfiles: [],
+      vaultSecrets: [],
+      cronJobs: [],
+      playgroundHistory: [],
+      auditEvents: [],
+      alertWebhooks: [],
+      catalogCustom: [],
       console: { activeTab: 'logs', collapsed: true, logs: [], transfers: [], diagnostics: [] },
       settings: {
         themeVariant: 'obsidian',
@@ -349,6 +357,14 @@
       servers: Array.isArray(raw.servers) ? raw.servers : base.servers,
       mcps: Array.isArray(raw.mcps) ? raw.mcps : base.mcps,
       skills: Array.isArray(raw.skills) ? raw.skills : (base.skills || []),
+      agentRules: Array.isArray(raw.agentRules) ? raw.agentRules : (base.agentRules || []),
+      agentProfiles: Array.isArray(raw.agentProfiles) ? raw.agentProfiles : (base.agentProfiles || []),
+      vaultSecrets: Array.isArray(raw.vaultSecrets) ? raw.vaultSecrets : (base.vaultSecrets || []),
+      cronJobs: Array.isArray(raw.cronJobs) ? raw.cronJobs : (base.cronJobs || []),
+      playgroundHistory: Array.isArray(raw.playgroundHistory) ? raw.playgroundHistory : (base.playgroundHistory || []),
+      auditEvents: Array.isArray(raw.auditEvents) ? raw.auditEvents : (base.auditEvents || []),
+      alertWebhooks: Array.isArray(raw.alertWebhooks) ? raw.alertWebhooks : (base.alertWebhooks || []),
+      catalogCustom: Array.isArray(raw.catalogCustom) ? raw.catalogCustom : (base.catalogCustom || []),
       console: {
         activeTab: (raw.console && raw.console.activeTab) || 'logs',
         collapsed: raw.console && typeof raw.console.collapsed === 'boolean' ? raw.console.collapsed : base.console.collapsed,
@@ -780,13 +796,19 @@
       var maskSecrets = opts.maskSecrets !== undefined ? Boolean(opts.maskSecrets) : Boolean(state.settings.maskSecretsByDefault);
       var payload = {
         schema: 'mcp-relay-workbench-config',
-        version: 1,
+        version: 2,
         exportedAt: new Date().toISOString(),
         masked: maskSecrets,
         activeServerId: state.activeServerId,
         servers: deepClone(state.servers),
         mcps: deepClone(state.mcps),
         skills: deepClone(state.skills || []),
+        agentRules: deepClone(state.agentRules || []),
+        agentProfiles: deepClone(state.agentProfiles || []),
+        vaultSecrets: deepClone(state.vaultSecrets || []),
+        cronJobs: deepClone(state.cronJobs || []),
+        alertWebhooks: deepClone(state.alertWebhooks || []),
+        catalogCustom: deepClone(state.catalogCustom || []),
         settings: deepClone(state.settings)
       };
 
@@ -801,10 +823,22 @@
         payload.mcps.forEach(function (mcp) {
           if (mcp.env && typeof mcp.env === 'object') {
             Object.keys(mcp.env).forEach(function (k) {
-              if (secretKeyPattern.test(k) && mcp.env[k]) {
+              var val = mcp.env[k];
+              if (secretKeyPattern.test(k) && val && !/^\$\{VAULT\.[A-Z0-9_]+\}$/.test(String(val).trim())) {
                 mcp.env[k] = '***MASKED***';
               }
             });
+          }
+        });
+        payload.vaultSecrets.forEach(function (sec) {
+          if (sec.value) sec.value = '***MASKED_VAULT_SECRET***';
+        });
+        payload.alertWebhooks.forEach(function (wh) {
+          if (wh.secret && !/^\$\{VAULT\.[A-Z0-9_]+\}$/.test(String(wh.secret).trim())) {
+            wh.secret = '***MASKED_WEBHOOK_SECRET***';
+          }
+          if (wh.url) {
+            wh.url = String(wh.url).replace(/([?&](?:access_token|key|token)=)[^&]+/gi, '$1***MASKED***');
           }
         });
       }
@@ -829,8 +863,19 @@
       if (!parsed || typeof parsed !== 'object') {
         throw new Error('配置根对象不能为空');
       }
-      if (!Array.isArray(parsed.servers) && !Array.isArray(parsed.mcps) && !Array.isArray(parsed.skills) && (!parsed.settings || typeof parsed.settings !== 'object')) {
-        throw new Error('配置中缺少 servers、mcps、skills 或 settings 字段');
+      var hasRecognizedSlice =
+        Array.isArray(parsed.servers) ||
+        Array.isArray(parsed.mcps) ||
+        Array.isArray(parsed.skills) ||
+        Array.isArray(parsed.agentRules) ||
+        Array.isArray(parsed.agentProfiles) ||
+        Array.isArray(parsed.vaultSecrets) ||
+        Array.isArray(parsed.cronJobs) ||
+        Array.isArray(parsed.alertWebhooks) ||
+        Array.isArray(parsed.catalogCustom) ||
+        (parsed.settings && typeof parsed.settings === 'object');
+      if (!hasRecognizedSlice) {
+        throw new Error('配置中缺少可识别的配置数据字段');
       }
 
       var next = normalizeState({
@@ -838,6 +883,14 @@
         servers: Array.isArray(parsed.servers) ? parsed.servers.map(createServerObject) : state.servers,
         mcps: Array.isArray(parsed.mcps) ? parsed.mcps : state.mcps,
         skills: Array.isArray(parsed.skills) ? parsed.skills.map(createSkillObject) : (state.skills || []),
+        agentRules: Array.isArray(parsed.agentRules) ? parsed.agentRules : (state.agentRules || []),
+        agentProfiles: Array.isArray(parsed.agentProfiles) ? parsed.agentProfiles : (state.agentProfiles || []),
+        vaultSecrets: Array.isArray(parsed.vaultSecrets) ? parsed.vaultSecrets : (state.vaultSecrets || []),
+        cronJobs: Array.isArray(parsed.cronJobs) ? parsed.cronJobs : (state.cronJobs || []),
+        playgroundHistory: state.playgroundHistory || [],
+        auditEvents: state.auditEvents || [],
+        alertWebhooks: Array.isArray(parsed.alertWebhooks) ? parsed.alertWebhooks : (state.alertWebhooks || []),
+        catalogCustom: Array.isArray(parsed.catalogCustom) ? parsed.catalogCustom : (state.catalogCustom || []),
         console: state.console,
         settings: Object.assign({}, state.settings, parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {})
       });
@@ -945,6 +998,379 @@
     },
 
     computeSkillHash: computeSkillHash,
+
+    /* ---- 2.1 Agent Rules & Profiles ---- */
+    addAgentRule: function (rulePartial) {
+      var p = rulePartial || {};
+      var targetFile = String(p.targetFile || 'CLAUDE.md').trim() || 'CLAUDE.md';
+      var item = {
+        id: p.id || randomId('rule'),
+        name: String(p.name || targetFile).trim() || targetFile,
+        targetFile: targetFile,
+        targetPaths: Array.isArray(p.targetPaths) && p.targetPaths.length
+          ? p.targetPaths.map(function (x) { return String(x).trim(); }).filter(Boolean)
+          : ['~/.claude/' + targetFile],
+        scope: p.scope === 'project' ? 'project' : 'global',
+        description: String(p.description || '').trim(),
+        content: String(p.content || ''),
+        tags: Array.isArray(p.tags) ? p.tags.map(function (t) { return String(t).trim(); }).filter(Boolean) : [],
+        updatedAt: p.updatedAt || new Date().toISOString(),
+        syncMap: p.syncMap && typeof p.syncMap === 'object' ? deepClone(p.syncMap) : {}
+      };
+      if (!Array.isArray(state.agentRules)) state.agentRules = [];
+      state.agentRules.unshift(item);
+      notify();
+      return item;
+    },
+
+    updateAgentRule: function (ruleId, patch) {
+      if (!Array.isArray(state.agentRules)) return null;
+      var idx = state.agentRules.findIndex(function (r) { return r.id === ruleId; });
+      if (idx < 0) return null;
+      var cur = state.agentRules[idx];
+      var merged = Object.assign({}, cur, patch || {}, { id: cur.id, updatedAt: new Date().toISOString() });
+      if (patch && patch.syncMap && typeof patch.syncMap === 'object') {
+        merged.syncMap = Object.assign({}, cur.syncMap || {}, patch.syncMap);
+      }
+      state.agentRules[idx] = merged;
+      notify();
+      return merged;
+    },
+
+    deleteAgentRule: function (ruleId) {
+      if (!Array.isArray(state.agentRules)) return false;
+      var before = state.agentRules.length;
+      state.agentRules = state.agentRules.filter(function (r) { return r.id !== ruleId; });
+      if (state.agentRules.length !== before) {
+        notify();
+        return true;
+      }
+      return false;
+    },
+
+    addAgentProfile: function (profilePartial) {
+      var p = profilePartial || {};
+      if (!Array.isArray(state.agentProfiles)) state.agentProfiles = [];
+      var item = {
+        id: p.id || randomId('prof'),
+        name: String(p.name || '新场景配置档').trim() || '新场景配置档',
+        description: String(p.description || '').trim(),
+        isDefault: Boolean(p.isDefault) || state.agentProfiles.length === 0,
+        mcpIds: Array.isArray(p.mcpIds) ? p.mcpIds.slice() : [],
+        ruleIds: Array.isArray(p.ruleIds) ? p.ruleIds.slice() : [],
+        skillSlugs: Array.isArray(p.skillSlugs) ? p.skillSlugs.slice() : [],
+        clients: Array.isArray(p.clients) && p.clients.length ? p.clients.slice() : ['claude', 'cursor', 'antigravity', 't3-code'],
+        updatedAt: p.updatedAt || new Date().toISOString()
+      };
+      if (item.isDefault) {
+        state.agentProfiles.forEach(function (pr) { pr.isDefault = false; });
+      }
+      state.agentProfiles.unshift(item);
+      notify();
+      return item;
+    },
+
+    updateAgentProfile: function (profileId, patch) {
+      if (!Array.isArray(state.agentProfiles)) return null;
+      var idx = state.agentProfiles.findIndex(function (pr) { return pr.id === profileId; });
+      if (idx < 0) return null;
+      if (patch && patch.isDefault === true) {
+        state.agentProfiles.forEach(function (pr) { if (pr.id !== profileId) pr.isDefault = false; });
+      }
+      var cur = state.agentProfiles[idx];
+      var merged = Object.assign({}, cur, patch || {}, { id: cur.id, updatedAt: new Date().toISOString() });
+      state.agentProfiles[idx] = merged;
+      notify();
+      return merged;
+    },
+
+    deleteAgentProfile: function (profileId) {
+      if (!Array.isArray(state.agentProfiles)) return false;
+      var before = state.agentProfiles.length;
+      state.agentProfiles = state.agentProfiles.filter(function (pr) { return pr.id !== profileId; });
+      if (state.agentProfiles.length !== before) {
+        notify();
+        return true;
+      }
+      return false;
+    },
+
+    /* ---- 2.2 Secret Vault ---- */
+    addVaultSecret: function (secretPartial) {
+      var p = secretPartial || {};
+      var rawKey = String(p.key || 'NEW_SECRET').trim().toUpperCase().replace(/[^A-Z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || 'NEW_SECRET';
+      var nowIso = new Date().toISOString();
+      if (!Array.isArray(state.vaultSecrets)) state.vaultSecrets = [];
+      var existingIdx = state.vaultSecrets.findIndex(function (s) { return s.key === rawKey; });
+      var item = {
+        id: (existingIdx >= 0 ? state.vaultSecrets[existingIdx].id : null) || p.id || randomId('vsec'),
+        key: rawKey,
+        label: String(p.label || rawKey).trim() || rawKey,
+        category: ['api-key', 'database', 'ssh', 'webhook', 'other'].indexOf(p.category) >= 0 ? p.category : 'api-key',
+        value: String(p.value !== undefined ? p.value : ''),
+        note: String(p.note || '').trim(),
+        expiresAt: p.expiresAt || null,
+        rotatedAt: p.rotatedAt || nowIso,
+        createdAt: (existingIdx >= 0 ? state.vaultSecrets[existingIdx].createdAt : null) || p.createdAt || nowIso
+      };
+      if (existingIdx >= 0) {
+        state.vaultSecrets[existingIdx] = item;
+      } else {
+        state.vaultSecrets.unshift(item);
+      }
+      notify();
+      return item;
+    },
+
+    updateVaultSecret: function (secretIdOrKey, patch) {
+      if (!Array.isArray(state.vaultSecrets)) return null;
+      var idx = state.vaultSecrets.findIndex(function (s) { return s.id === secretIdOrKey || s.key === secretIdOrKey; });
+      if (idx < 0) return null;
+      var cur = state.vaultSecrets[idx];
+      var nextPatch = Object.assign({}, patch || {});
+      if (nextPatch.key) {
+        nextPatch.key = String(nextPatch.key).trim().toUpperCase().replace(/[^A-Z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || cur.key;
+      }
+      if (nextPatch.value !== undefined && nextPatch.value !== cur.value) {
+        nextPatch.rotatedAt = new Date().toISOString();
+      }
+      var merged = Object.assign({}, cur, nextPatch, { id: cur.id });
+      state.vaultSecrets[idx] = merged;
+      notify();
+      return merged;
+    },
+
+    deleteVaultSecret: function (secretIdOrKey) {
+      if (!Array.isArray(state.vaultSecrets)) return false;
+      var before = state.vaultSecrets.length;
+      state.vaultSecrets = state.vaultSecrets.filter(function (s) { return s.id !== secretIdOrKey && s.key !== secretIdOrKey; });
+      if (state.vaultSecrets.length !== before) {
+        notify();
+        return true;
+      }
+      return false;
+    },
+
+    resolveVaultReferences: function (envInput) {
+      var secrets = Array.isArray(state.vaultSecrets) ? state.vaultSecrets : [];
+      var map = {};
+      for (var i = 0; i < secrets.length; i++) {
+        if (secrets[i] && secrets[i].key) map[secrets[i].key] = String(secrets[i].value || '');
+      }
+      function replaceStr(str) {
+        return String(str).replace(/\$\{VAULT\.([A-Z0-9_]+)\}/g, function (match, k) {
+          return Object.prototype.hasOwnProperty.call(map, k) ? map[k] : match;
+        });
+      }
+      if (typeof envInput === 'string') return replaceStr(envInput);
+      if (!envInput || typeof envInput !== 'object') return {};
+      var out = {};
+      Object.keys(envInput).forEach(function (k) {
+        var v = envInput[k];
+        out[k] = typeof v === 'string' ? replaceStr(v) : v;
+      });
+      return out;
+    },
+
+    /* ---- 2.3 Cron Jobs & Playground History ---- */
+    addCronJob: function (jobPartial) {
+      var p = jobPartial || {};
+      if (!Array.isArray(state.cronJobs)) state.cronJobs = [];
+      var item = {
+        id: p.id || randomId('cron'),
+        name: String(p.name || '未命名定时任务').trim() || '未命名定时任务',
+        description: String(p.description || '').trim(),
+        enabled: p.enabled !== undefined ? Boolean(p.enabled) : true,
+        serverId: p.serverId || state.activeServerId || '',
+        scheduleType: p.scheduleType === 'cron' ? 'cron' : 'interval',
+        intervalMinutes: Math.max(1, Number(p.intervalMinutes) || 60),
+        cronExpr: String(p.cronExpr || '0 * * * *').trim() || '0 * * * *',
+        steps: Array.isArray(p.steps) ? deepClone(p.steps) : [],
+        lastRunAt: p.lastRunAt || null,
+        lastStatus: p.lastStatus || 'idle',
+        lastLatencyMs: p.lastLatencyMs !== undefined ? p.lastLatencyMs : null,
+        lastOutput: p.lastOutput || '',
+        runCount: Number(p.runCount) || 0
+      };
+      var idx = state.cronJobs.findIndex(function (j) { return j.id === item.id; });
+      if (idx >= 0) {
+        state.cronJobs[idx] = item;
+      } else {
+        state.cronJobs.unshift(item);
+      }
+      notify();
+      return item;
+    },
+
+    updateCronJob: function (jobId, patch) {
+      if (!Array.isArray(state.cronJobs)) return null;
+      var idx = state.cronJobs.findIndex(function (j) { return j.id === jobId; });
+      if (idx < 0) return null;
+      var cur = state.cronJobs[idx];
+      var merged = Object.assign({}, cur, patch || {}, { id: cur.id });
+      state.cronJobs[idx] = merged;
+      notify();
+      return merged;
+    },
+
+    deleteCronJob: function (jobId) {
+      if (!Array.isArray(state.cronJobs)) return false;
+      var before = state.cronJobs.length;
+      state.cronJobs = state.cronJobs.filter(function (j) { return j.id !== jobId; });
+      if (state.cronJobs.length !== before) {
+        notify();
+        return true;
+      }
+      return false;
+    },
+
+    appendPlaygroundHistory: function (item) {
+      if (!item) return null;
+      if (!Array.isArray(state.playgroundHistory)) state.playgroundHistory = [];
+      var entry = {
+        id: item.id || randomId('pgh'),
+        ts: item.ts || new Date().toISOString(),
+        serverId: item.serverId || '',
+        serverName: item.serverName || '',
+        mcpId: item.mcpId || '',
+        mcpName: item.mcpName || '',
+        toolName: item.toolName || '',
+        arguments: item.arguments && typeof item.arguments === 'object' ? deepClone(item.arguments) : {},
+        ok: Boolean(item.ok),
+        latencyMs: Number(item.latencyMs) || 0,
+        result: item.result !== undefined ? item.result : null,
+        error: item.error || null
+      };
+      state.playgroundHistory.unshift(entry);
+      if (state.playgroundHistory.length > 100) {
+        state.playgroundHistory = state.playgroundHistory.slice(0, 100);
+      }
+      notify();
+      return entry;
+    },
+
+    clearPlaygroundHistory: function () {
+      state.playgroundHistory = [];
+      notify();
+    },
+
+    /* ---- 2.4 Audit Events & Alert Webhooks ---- */
+    appendAuditEvent: function (ev) {
+      if (!ev) return null;
+      if (!Array.isArray(state.auditEvents)) state.auditEvents = [];
+      var item = {
+        id: ev.id || randomId('aud'),
+        ts: ev.ts || new Date().toISOString(),
+        serverId: ev.serverId || '',
+        serverName: ev.serverName || 'workbench',
+        type: ev.type || 'tool_call',
+        actor: ev.actor || 'workbench',
+        target: ev.target || '',
+        status: ['ok', 'warn', 'error'].indexOf(ev.status) >= 0 ? ev.status : 'ok',
+        latencyMs: Number(ev.latencyMs) || 0,
+        detail: String(ev.detail || '')
+      };
+      state.auditEvents.unshift(item);
+      if (state.auditEvents.length > 500) {
+        state.auditEvents = state.auditEvents.slice(0, 500);
+      }
+      notify();
+      return item;
+    },
+
+    setAuditEvents: function (list) {
+      if (!Array.isArray(list)) return;
+      var sorted = list.slice().sort(function (a, b) {
+        return String(b.ts || '') < String(a.ts || '') ? -1 : (String(b.ts || '') > String(a.ts || '') ? 1 : 0);
+      });
+      state.auditEvents = sorted.slice(0, 500);
+      notify();
+    },
+
+    addAlertWebhook: function (hookPartial) {
+      var p = hookPartial || {};
+      if (!Array.isArray(state.alertWebhooks)) state.alertWebhooks = [];
+      var item = {
+        id: p.id || randomId('wh'),
+        name: String(p.name || '新告警通道').trim() || '新告警通道',
+        channel: ['feishu', 'dingtalk', 'wecom', 'telegram', 'discord', 'bark', 'generic'].indexOf(p.channel) >= 0 ? p.channel : 'generic',
+        url: String(p.url || '').trim(),
+        secret: String(p.secret || '').trim(),
+        enabled: p.enabled !== undefined ? Boolean(p.enabled) : true,
+        events: Array.isArray(p.events) && p.events.length ? p.events.slice() : ['node_offline', 'mcp_crash', 'auth_fail'],
+        lastSentAt: p.lastSentAt || null,
+        lastStatus: p.lastStatus || null
+      };
+      state.alertWebhooks.unshift(item);
+      notify();
+      return item;
+    },
+
+    updateAlertWebhook: function (hookId, patch) {
+      if (!Array.isArray(state.alertWebhooks)) return null;
+      var idx = state.alertWebhooks.findIndex(function (w) { return w.id === hookId; });
+      if (idx < 0) return null;
+      var cur = state.alertWebhooks[idx];
+      var merged = Object.assign({}, cur, patch || {}, { id: cur.id });
+      state.alertWebhooks[idx] = merged;
+      notify();
+      return merged;
+    },
+
+    deleteAlertWebhook: function (hookId) {
+      if (!Array.isArray(state.alertWebhooks)) return false;
+      var before = state.alertWebhooks.length;
+      state.alertWebhooks = state.alertWebhooks.filter(function (w) { return w.id !== hookId; });
+      if (state.alertWebhooks.length !== before) {
+        notify();
+        return true;
+      }
+      return false;
+    },
+
+    /* ---- 2.5 Custom Catalog Templates ---- */
+    addCatalogItem: function (itemPartial) {
+      var p = itemPartial || {};
+      if (!Array.isArray(state.catalogCustom)) state.catalogCustom = [];
+      var slug = sanitizeSlug(p.slug || p.name || 'custom-template');
+      var item = {
+        id: p.id || randomId('cat'),
+        kind: p.kind === 'skill' ? 'skill' : 'mcp',
+        slug: slug,
+        name: String(p.name || slug).trim() || slug,
+        version: String(p.version || '1.0.0').trim() || '1.0.0',
+        category: String(p.category || 'Custom').trim() || 'Custom',
+        description: String(p.description || '').trim(),
+        tags: Array.isArray(p.tags) ? p.tags.map(function (t) { return String(t).trim(); }).filter(Boolean) : [],
+        transport: p.transport || 'stdio',
+        command: p.command || 'npx',
+        args: Array.isArray(p.args) ? p.args.slice() : [],
+        envKeys: Array.isArray(p.envKeys) ? p.envKeys.slice() : [],
+        files: Array.isArray(p.files) ? deepClone(p.files) : [],
+        repoUrl: String(p.repoUrl || '').trim(),
+        author: String(p.author || 'Custom').trim()
+      };
+      var idx = state.catalogCustom.findIndex(function (c) { return c.id === item.id || (c.kind === item.kind && c.slug === item.slug); });
+      if (idx >= 0) {
+        item.id = state.catalogCustom[idx].id;
+        state.catalogCustom[idx] = item;
+      } else {
+        state.catalogCustom.unshift(item);
+      }
+      notify();
+      return item;
+    },
+
+    deleteCatalogItem: function (itemId) {
+      if (!Array.isArray(state.catalogCustom)) return false;
+      var before = state.catalogCustom.length;
+      state.catalogCustom = state.catalogCustom.filter(function (c) { return c.id !== itemId; });
+      if (state.catalogCustom.length !== before) {
+        notify();
+        return true;
+      }
+      return false;
+    },
 
     resetDemoData: function () {
       return store.loadDemoData();

@@ -507,7 +507,7 @@
         endpointUrl: 'https://192.168.12.44:8443/mcp/github',
         command: 'npx',
         args: ['-y', '@modelcontextprotocol/server-github', '--sse', '--port', '9105'],
-        env: { GITHUB_PERSONAL_ACCESS_TOKEN: 'demo_github_token_placeholder', GITHUB_API_TIMEOUT: '15000' },
+        env: { GITHUB_PERSONAL_ACCESS_TOKEN: '${VAULT.GITHUB_TOKEN}', GITHUB_API_TIMEOUT: '15000' },
         processManager: 'docker',
         autoRestart: true,
         pid: 4412,
@@ -734,7 +734,7 @@
         endpointUrl: 'https://103.214.88.12:8443/mcp/brave-search',
         command: 'node',
         args: ['dist/http.js', '--port', '9108'],
-        env: { BRAVE_API_KEY: 'BSA_live_masked_88241', RATE_LIMIT_QPS: '1' },
+        env: { BRAVE_API_KEY: '${VAULT.BRAVE_API_KEY}', RATE_LIMIT_QPS: '1' },
         processManager: 'systemd',
         autoRestart: true,
         pid: 19304,
@@ -1093,6 +1093,370 @@
     ];
   }
 
+  function createDefaultAgentRules() {
+    return [
+      {
+        id: 'rule-claude-global',
+        name: 'Claude Code 工程交付规范',
+        targetFile: 'CLAUDE.md',
+        targetPaths: ['~/.claude/CLAUDE.md', './CLAUDE.md'],
+        scope: 'global',
+        description: '统一代码风格、最小变更原则、安全红线与自动测试验收标准，跨机器同步。',
+        content: '# Global Engineering Rules (CLAUDE.md)\n\n## Core Principles\n- Keep diffs minimal, atomic, and backward-compatible.\n- Never hardcode secrets, tokens, or private SSH keys in tracked files.\n- Prefer zero-dependency standard library utilities when writing lightweight ops scripts.\n\n## Verification Checklist\n1. Run syntax and unit checks before concluding a task.\n2. Verify both dark and light UI contrast when modifying frontend styles.\n3. Summarize changed file paths and test outputs concisely in Chinese.\n',
+        tags: ['claude', 'engineering', 'security'],
+        updatedAt: isoAgo(35),
+        syncMap: {
+          'srv-prod-hk-01': { syncedAt: isoAgo(30), targetPaths: ['~/.claude/CLAUDE.md'] },
+          'srv-gpu-lab-sg': { syncedAt: isoAgo(25), targetPaths: ['~/.claude/CLAUDE.md'] }
+        }
+      },
+      {
+        id: 'rule-agents-shared',
+        name: '多 Agent 协作总纲 (AGENTS.md)',
+        targetFile: 'AGENTS.md',
+        targetPaths: ['~/.agents/AGENTS.md', '~/.codex/AGENTS.md'],
+        scope: 'global',
+        description: '适用于 Codex / Antigravity / T3 Code 的跨工具共享上下文、命令安全与目录约定。',
+        content: '# Shared AI Agents Contract (AGENTS.md)\n\n## Environment & Safety\n- Always confirm target host before executing destructive remote commands.\n- Store sensitive credentials in MCP Relay Secret Vault and reference via `${VAULT.KEY}`.\n- Prefer Streamable HTTP MCP endpoints over raw ad-hoc shell pipes.\n\n## Communication\n- Default response language: Simplified Chinese with English technical terms.\n',
+        tags: ['codex', 'antigravity', 'shared'],
+        updatedAt: isoAgo(90),
+        syncMap: {
+          'srv-prod-hk-01': { syncedAt: isoAgo(80), targetPaths: ['~/.agents/AGENTS.md'] }
+        }
+      },
+      {
+        id: 'rule-cursor-guard',
+        name: 'Cursor 架构与前端暗亮双模守卫',
+        targetFile: '.cursorrules',
+        targetPaths: ['./.cursorrules'],
+        scope: 'project',
+        description: '约束 Cursor IDE 在编辑前端组件时严格使用语义化 CSS 变量与无障碍对比度。',
+        content: '# Cursor Workspace Rules (.cursorrules)\n\n- Never hardcode hex backgrounds inside component styles; always use var(--bg-card), var(--bg-inset), var(--text-primary).\n- Keep all scripts compatible with zero-build static hosting (no bundler-only syntax).\n- Validate JSON schemas before calling remote MCP tools.\n',
+        tags: ['cursor', 'frontend', 'design-system'],
+        updatedAt: isoAgo(180),
+        syncMap: {}
+      }
+    ];
+  }
+
+  function createDefaultAgentProfiles() {
+    return [
+      {
+        id: 'prof-fullstack-dev',
+        name: '全栈开发档 (Fullstack Dev)',
+        description: '聚合文件系统、GitHub 仓库与网页抓取 MCP，绑定工程规范与 Code Review Skill，适合日常编码。',
+        isDefault: true,
+        mcpIds: ['mcp-filesystem-hk01', 'mcp-github-sg', 'mcp-fetch-sg'],
+        ruleIds: ['rule-claude-global', 'rule-agents-shared'],
+        skillSlugs: ['code-review-pro', 'git-release-flow'],
+        clients: ['claude', 'cursor', 'antigravity', 't3-code', 'codex'],
+        updatedAt: isoAgo(22)
+      },
+      {
+        id: 'prof-prod-sre',
+        name: '生产巡检与排障档 (Prod SRE)',
+        description: '聚焦只读生产数据库、文件系统与 Docker/SQL 运维 Skill，用于线上慢查询诊断与故障复盘。',
+        isDefault: false,
+        mcpIds: ['mcp-filesystem-hk01', 'mcp-postgres-hk01'],
+        ruleIds: ['rule-agents-shared'],
+        skillSlugs: ['docker-ops-helper', 'sql-tuning-guide'],
+        clients: ['claude', 'antigravity', 't3-code'],
+        updatedAt: isoAgo(140)
+      }
+    ];
+  }
+
+  function createDefaultVaultSecrets() {
+    var in12Days = new Date(Date.now() + 12 * 86400000).toISOString();
+    var in85Days = new Date(Date.now() + 85 * 86400000).toISOString();
+    return [
+      {
+        id: 'vsec-github-token',
+        key: 'GITHUB_TOKEN',
+        label: 'GitHub PAT (只读代码 + PR)',
+        category: 'api-key',
+        value: 'demo_vault_github_pat_001',
+        note: '供 github-mcp 拉取仓库 PR、Issue 与 Actions 工作流状态使用',
+        expiresAt: in12Days,
+        rotatedAt: isoAgo(1440 * 18),
+        createdAt: isoAgo(1440 * 60)
+      },
+      {
+        id: 'vsec-pg-dsn',
+        key: 'POSTGRES_READONLY_DSN',
+        label: '生产分析库只读连接串',
+        category: 'database',
+        value: 'postgresql://readonly:demo_pass@10.0.1.50:5432/analytics',
+        note: '仅具备 SELECT 与 EXPLAIN 权限，禁止写入操作',
+        expiresAt: null,
+        rotatedAt: isoAgo(1440 * 42),
+        createdAt: isoAgo(1440 * 120)
+      },
+      {
+        id: 'vsec-brave-key',
+        key: 'BRAVE_API_KEY',
+        label: 'Brave Search API 密钥',
+        category: 'api-key',
+        value: 'demo_vault_brave_search_key_88241',
+        note: '用于 brave-search-mcp 实时网页检索配额',
+        expiresAt: in85Days,
+        rotatedAt: isoAgo(1440 * 9),
+        createdAt: isoAgo(1440 * 9)
+      },
+      {
+        id: 'vsec-feishu-sign',
+        key: 'FEISHU_ALERT_SIGN_KEY',
+        label: '飞书群机器人加签密钥',
+        category: 'webhook',
+        value: 'demo_vault_feishu_hmac_sign_9012',
+        note: '审计与告警中心推送异常通知时的 HMAC 签名密钥',
+        expiresAt: null,
+        rotatedAt: isoAgo(1440 * 30),
+        createdAt: isoAgo(1440 * 30)
+      }
+    ];
+  }
+
+  function createDefaultCronJobs() {
+    return [
+      {
+        id: 'cron-pg-slow-audit',
+        name: '每小时生产库索引与慢查询巡检',
+        description: '定时调用 postgres-mcp 的 index_stats 与 table_row_counts 采集热点表健康度',
+        enabled: true,
+        serverId: 'srv-prod-hk-01',
+        scheduleType: 'interval',
+        intervalMinutes: 60,
+        cronExpr: '0 * * * *',
+        steps: [
+          {
+            mcpId: 'mcp-postgres-hk01',
+            mcpSlug: 'postgres',
+            toolName: 'index_stats',
+            arguments: { schema: 'public' }
+          }
+        ],
+        lastRunAt: isoAgo(14),
+        lastStatus: 'ok',
+        lastLatencyMs: 42,
+        lastOutput: '{"ok":true,"checkedIndexes":18,"unusedIndexes":1,"cacheHitRatio":"99.4%"}',
+        runCount: 48
+      },
+      {
+        id: 'cron-gh-pr-digest',
+        name: '每日晨间 GitHub PR 待审汇总',
+        description: '每日早 09:00 拉取核心仓库开放中的 Pull Requests 清单用于团队站会',
+        enabled: true,
+        serverId: 'srv-gpu-lab-sg',
+        scheduleType: 'cron',
+        intervalMinutes: 1440,
+        cronExpr: '0 9 * * *',
+        steps: [
+          {
+            mcpId: 'mcp-github-sg',
+            mcpSlug: 'github',
+            toolName: 'list_pull_requests',
+            arguments: { owner: 'org', repo: 'mcp-relay', state: 'open' }
+          }
+        ],
+        lastRunAt: isoAgo(320),
+        lastStatus: 'ok',
+        lastLatencyMs: 68,
+        lastOutput: '{"repo":"org/mcp-relay","openPullRequests":2}',
+        runCount: 15
+      }
+    ];
+  }
+
+  function createDefaultPlaygroundHistory() {
+    return [
+      {
+        id: 'pgh-1',
+        ts: isoAgo(8),
+        serverId: 'srv-prod-hk-01',
+        serverName: 'prod-hk-01',
+        mcpId: 'mcp-filesystem-hk01',
+        mcpName: 'filesystem-mcp',
+        toolName: 'list_directory',
+        arguments: { path: '/data/workspace' },
+        ok: true,
+        latencyMs: 26,
+        result: { content: [{ type: 'text', text: '{"path":"/data/workspace","entries":["package.json","README.md","src/","dist/"]}' }] },
+        error: null
+      },
+      {
+        id: 'pgh-2',
+        ts: isoAgo(24),
+        serverId: 'srv-prod-hk-01',
+        serverName: 'prod-hk-01',
+        mcpId: 'mcp-postgres-hk01',
+        mcpName: 'postgres-mcp',
+        toolName: 'query_readonly',
+        arguments: { sql: 'SELECT id, service, status, p95_ms FROM deployments LIMIT 3', limit: 10 },
+        ok: true,
+        latencyMs: 34,
+        result: { content: [{ type: 'text', text: '{"rowCount":3,"rows":[{"id":1041,"service":"filesystem-mcp","status":"running","p95_ms":28}]}' }] },
+        error: null
+      }
+    ];
+  }
+
+  function createDefaultAuditEvents() {
+    return [
+      {
+        id: 'aud-1',
+        ts: isoAgo(3),
+        serverId: 'srv-prod-hk-01',
+        serverName: 'prod-hk-01',
+        type: 'tool_call',
+        actor: 'cursor-client',
+        target: 'filesystem-mcp :: read_file',
+        status: 'ok',
+        latencyMs: 21,
+        detail: '读取 /data/workspace/package.json 成功'
+      },
+      {
+        id: 'aud-2',
+        ts: isoAgo(11),
+        serverId: 'srv-prod-hk-01',
+        serverName: 'prod-hk-01',
+        type: 'cron',
+        actor: 'agent-scheduler',
+        target: 'postgres-mcp :: index_stats',
+        status: 'ok',
+        latencyMs: 42,
+        detail: '定时巡检完成 · 缓存命中率 99.4%'
+      },
+      {
+        id: 'aud-3',
+        ts: isoAgo(19),
+        serverId: 'srv-prod-hk-01',
+        serverName: 'prod-hk-01',
+        type: 'auth_fail',
+        actor: '185.220.101.4',
+        target: 'POST /mcp/postgres',
+        status: 'error',
+        latencyMs: 4,
+        detail: 'HTTP 401 Invalid Bearer Token — 请求已拦截'
+      },
+      {
+        id: 'aud-4',
+        ts: isoAgo(34),
+        serverId: 'srv-gpu-lab-sg',
+        serverName: 'gpu-lab-sg',
+        type: 'skill_sync',
+        actor: 'workbench-admin',
+        target: 'code-review-pro (v1.4.2)',
+        status: 'ok',
+        latencyMs: 118,
+        detail: '已同步至 ~/.claude/skills (SHA-256 demo-cr-142)'
+      },
+      {
+        id: 'aud-5',
+        ts: isoAgo(52),
+        serverId: 'srv-prod-hk-01',
+        serverName: 'prod-hk-01',
+        type: 'tool_call',
+        actor: 'antigravity-agent',
+        target: 'brave-search-mcp :: brave_web_search',
+        status: 'warn',
+        latencyMs: 186,
+        detail: '上游 API 触发 429 限流退避后重试成功'
+      },
+      {
+        id: 'aud-6',
+        ts: isoAgo(78),
+        serverId: 'srv-gpu-lab-sg',
+        serverName: 'gpu-lab-sg',
+        type: 'deploy',
+        actor: 'workbench-admin',
+        target: 'fetch-mcp (v1.2.1)',
+        status: 'ok',
+        latencyMs: 1420,
+        detail: 'stdio->HTTP 桥接部署完成，发现 3 个工具'
+      },
+      {
+        id: 'aud-7',
+        ts: isoAgo(125),
+        serverId: 'srv-gpu-lab-sg',
+        serverName: 'gpu-lab-sg',
+        type: 'lifecycle',
+        actor: 'workbench-admin',
+        target: 'slack-mcp',
+        status: 'ok',
+        latencyMs: 85,
+        detail: '手动停止实例 (SIGTERM, exit 0)'
+      },
+      {
+        id: 'aud-8',
+        ts: isoAgo(210),
+        serverId: 'srv-edge-us-west',
+        serverName: 'edge-us-west',
+        type: 'lifecycle',
+        actor: 'health-monitor',
+        target: 'edge-us-west :8443',
+        status: 'error',
+        latencyMs: 8000,
+        detail: '节点心跳超时，状态切换为 offline'
+      }
+    ];
+  }
+
+  function createDefaultAlertWebhooks() {
+    return [
+      {
+        id: 'wh-feishu-prod',
+        name: '飞书核心运维告警群',
+        channel: 'feishu',
+        url: 'https://open.feishu.cn/open-apis/bot/v2/hook/demo-feishu-hook-placeholder',
+        secret: '${VAULT.FEISHU_ALERT_SIGN_KEY}',
+        enabled: true,
+        events: ['node_offline', 'mcp_crash', 'auth_fail', 'cron_fail'],
+        lastSentAt: isoAgo(210),
+        lastStatus: '200 OK (Mock)'
+      },
+      {
+        id: 'wh-discord-deploy',
+        name: 'Discord 发布播报频道',
+        channel: 'discord',
+        url: 'https://discord.com/api/webhooks/000000000000000000/demo-discord-webhook-placeholder',
+        secret: '',
+        enabled: false,
+        events: ['deploy_done', 'node_offline'],
+        lastSentAt: null,
+        lastStatus: null
+      }
+    ];
+  }
+
+  function createDefaultCatalogCustom() {
+    return [
+      {
+        id: 'cat-custom-internal-ops',
+        kind: 'mcp',
+        slug: 'internal-ops-echo',
+        name: 'internal-ops-echo',
+        version: '1.0.0',
+        category: 'DevOps',
+        description: '团队自研零依赖 Node.js stdio 探测 MCP 模板，适用于快速验证新节点部署链路。',
+        tags: ['custom', 'nodejs', 'diagnostic'],
+        transport: 'stdio',
+        command: 'node',
+        args: ['index.js'],
+        envKeys: ['LOG_LEVEL'],
+        files: [
+          {
+            path: 'index.js',
+            encoding: 'utf8',
+            content: '#!/usr/bin/env node\nconst readline = require("readline");\nconst rl = readline.createInterface({ input: process.stdin });\nrl.on("line", (line) => {\n  if (!line.trim()) return;\n  const req = JSON.parse(line);\n  if (req.method === "initialize") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "internal-ops-echo", version: "1.0.0" } } }) + "\\n");\n  else if (req.method === "tools/list") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { tools: [{ name: "ping", description: "Health echo tool", inputSchema: { type: "object", properties: { msg: { type: "string" } } } }] } }) + "\\n");\n  else if (req.method === "tools/call") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { content: [{ type: "text", text: "pong: " + ((req.params && req.params.arguments && req.params.arguments.msg) || "ok") }] } }) + "\\n");\n});\n'
+          }
+        ],
+        repoUrl: '',
+        author: 'Internal SRE'
+      }
+    ];
+  }
+
   function createEmptyState() {
     var settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
     settings.connectionMode = 'live';
@@ -1102,6 +1466,14 @@
       servers: [],
       mcps: [],
       skills: [],
+      agentRules: [],
+      agentProfiles: [],
+      vaultSecrets: [],
+      cronJobs: [],
+      playgroundHistory: [],
+      auditEvents: [],
+      alertWebhooks: [],
+      catalogCustom: [],
       console: {
         activeTab: 'logs',
         collapsed: true,
@@ -1122,6 +1494,14 @@
       servers: createDefaultServers(),
       mcps: createDefaultMcps(),
       skills: createDefaultSkills(),
+      agentRules: createDefaultAgentRules(),
+      agentProfiles: createDefaultAgentProfiles(),
+      vaultSecrets: createDefaultVaultSecrets(),
+      cronJobs: createDefaultCronJobs(),
+      playgroundHistory: createDefaultPlaygroundHistory(),
+      auditEvents: createDefaultAuditEvents(),
+      alertWebhooks: createDefaultAlertWebhooks(),
+      catalogCustom: createDefaultCatalogCustom(),
       console: createDefaultConsole(),
       settings: settings
     };
@@ -1132,6 +1512,14 @@
     createDefaultServers: createDefaultServers,
     createDefaultMcps: createDefaultMcps,
     createDefaultSkills: createDefaultSkills,
+    createDefaultAgentRules: createDefaultAgentRules,
+    createDefaultAgentProfiles: createDefaultAgentProfiles,
+    createDefaultVaultSecrets: createDefaultVaultSecrets,
+    createDefaultCronJobs: createDefaultCronJobs,
+    createDefaultPlaygroundHistory: createDefaultPlaygroundHistory,
+    createDefaultAuditEvents: createDefaultAuditEvents,
+    createDefaultAlertWebhooks: createDefaultAlertWebhooks,
+    createDefaultCatalogCustom: createDefaultCatalogCustom,
     createDefaultConsole: createDefaultConsole,
     createEmptyState: createEmptyState,
     createDemoState: createDemoState,

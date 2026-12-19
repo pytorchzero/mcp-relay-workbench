@@ -111,7 +111,22 @@
     devices: '<rect x="2.5" y="5" width="13" height="9.5" rx="1.5"/><path d="M1.5 17h14"/><rect x="17" y="9" width="4.5" height="9.5" rx="1"/>',
     article: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
     note_add: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"/><path d="M14 3v5h5M12 11v6M9 14h6"/>',
-    folder_copy: '<path d="M5 7a2 2 0 0 1 2-2h3.5l1.6 1.8H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7z"/><path d="M2 10v8a2 2 0 0 0 2 2h11"/>'
+    folder_copy: '<path d="M5 7a2 2 0 0 1 2-2h3.5l1.6 1.8H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7z"/><path d="M2 10v8a2 2 0 0 0 2 2h11"/>',
+    auto_fix_high: '<path d="M4 20L15 9M13 7l4 4"/><path d="M18 3l.8 2.2L21 6l-2.2.8L18 9l-.8-2.2L15 6l2.2-.8L18 3z"/><path d="M7 4l.5 1.5L9 6l-1.5.5L7 8l-.5-1.5L5 6l1.5-.5L7 4z"/>',
+    storefront: '<path d="M4 9l1.5-5h13L20 9"/><path d="M4 9a2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0"/><path d="M5 11.5V20h14v-8.5M9.5 20v-5h5v5"/>',
+    notifications: '<path d="M18 15V10a6 6 0 1 0-12 0v5l-2 2h16l-2-2z"/><path d="M10 19a2 2 0 0 0 4 0"/>',
+    schedule: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+    history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+    layers: '<polygon points="12,3 21,8 12,13 3,8"/><path d="M3 13l9 5 9-5M3 17l9 5 9-5"/>',
+    code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
+    memory: '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="0.5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4.2l1.8 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>',
+    send: '<path d="M21 3L10 14"/><path d="M21 3l-6.5 18-4-7.5L3 9.5 21 3z"/>',
+    bookmark: '<path d="M6 4h12a1 1 0 0 1 1 1v16l-7-4-7 4V5a1 1 0 0 1 1-1z"/>',
+    build: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.4 2.4-2.2-2.2 2.4-2.4z"/>',
+    security: '<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6L12 3z"/>',
+    webhook: '<circle cx="12" cy="6" r="2.2"/><circle cx="6.5" cy="16.5" r="2.2"/><circle cx="17.5" cy="16.5" r="2.2"/><path d="M10.7 7.8L7.6 14.5M13.3 7.8l3.1 6.7M8.7 16.5h6.6"/>',
+    insights: '<path d="M3 18l5-6 4 3 7-9"/><circle cx="19" cy="6" r="1.5" fill="currentColor" stroke="none"/>'
   };
 
   var FALLBACK_PATH = '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="12" cy="12" r="2.5"/>';

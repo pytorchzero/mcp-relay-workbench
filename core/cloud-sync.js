@@ -102,13 +102,24 @@
 
   function extractSyncPayload(state) {
     if (!state || typeof state !== 'object') {
-      return { activeServerId: null, servers: [], mcps: [], skills: [], settings: {} };
+      return {
+        activeServerId: null, servers: [], mcps: [], skills: [],
+        agentRules: [], agentProfiles: [], vaultSecrets: [],
+        cronJobs: [], alertWebhooks: [], catalogCustom: [],
+        settings: {}
+      };
     }
     return {
       activeServerId: state.activeServerId || null,
       servers: Array.isArray(state.servers) ? state.servers : [],
       mcps: Array.isArray(state.mcps) ? state.mcps : [],
       skills: Array.isArray(state.skills) ? state.skills : [],
+      agentRules: Array.isArray(state.agentRules) ? state.agentRules : [],
+      agentProfiles: Array.isArray(state.agentProfiles) ? state.agentProfiles : [],
+      vaultSecrets: Array.isArray(state.vaultSecrets) ? state.vaultSecrets : [],
+      cronJobs: Array.isArray(state.cronJobs) ? state.cronJobs : [],
+      alertWebhooks: Array.isArray(state.alertWebhooks) ? state.alertWebhooks : [],
+      catalogCustom: Array.isArray(state.catalogCustom) ? state.catalogCustom : [],
       settings: state.settings && typeof state.settings === 'object' ? state.settings : {}
     };
   }
