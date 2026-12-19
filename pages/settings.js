@@ -12,6 +12,7 @@
   var CATEGORIES = [
     { id: 'appearance', label: '外观 Appearance' },
     { id: 'general', label: '通用与连接 General' },
+    { id: 'cloud', label: '云端同步 Cloud' },
     { id: 'deploy', label: '部署默认策略 Deploy' },
     { id: 'security', label: '安全与数据管理 Security' },
     { id: 'extensions', label: '子页面扩展注册表 Extensions' }
@@ -274,6 +275,9 @@
     }
     if (lower === 'backup' || lower === 'data') {
       return 'security';
+    }
+    if (lower === 'sync' || lower === 'gist' || lower === 'cloud-sync') {
+      return 'cloud';
     }
     for (var i = 0; i < CATEGORIES.length; i++) {
       if (CATEGORIES[i].id === lower) return lower;
@@ -806,6 +810,39 @@
       '.st-tok-vio { color: var(--violet); }',
       '.st-tok-amb { color: var(--amber); }',
       '.st-tok-mut { color: var(--text-muted); }',
+      '.st-cloud-status {',
+      '  display: flex;',
+      '  align-items: center;',
+      '  justify-content: space-between;',
+      '  gap: 12px;',
+      '  padding: 14px 16px;',
+      '  border-radius: 10px;',
+      '  background: var(--bg-inset);',
+      '  border: 1px solid var(--border-default);',
+      '  margin-bottom: 6px;',
+      '  flex-wrap: wrap;',
+      '}',
+      '.st-cloud-status.is-synced { border-color: var(--emerald-border); }',
+      '.st-cloud-status.is-error { border-color: var(--rose-border); }',
+      '.st-cloud-status.is-syncing { border-color: var(--accent-border); }',
+      '.st-cloud-input-row {',
+      '  display: flex;',
+      '  align-items: center;',
+      '  gap: 8px;',
+      '  width: 100%;',
+      '}',
+      '.st-cloud-input-row .wb-input { flex: 1; min-width: 0; }',
+      '.st-cloud-panel.is-hidden { display: none !important; }',
+      '.st-cloud-tip {',
+      '  font-size: 12px;',
+      '  color: var(--text-muted);',
+      '  line-height: 1.55;',
+      '}',
+      '.st-cloud-tip a {',
+      '  color: var(--accent);',
+      '  text-decoration: underline;',
+      '  text-underline-offset: 2px;',
+      '}',
 
       /* Toggle Switch */
       '.st-switch {',
@@ -2188,6 +2225,140 @@
                 renderToggleRowHtml('notifyOnOffline', '节点掉线告警', '当已托管服务器 Agent 心跳失败或延迟异常时发出警告', settings.notifyOnOffline, ctx) +
               '</section>' +
 
+              '<!-- 2.5 云端同步 Cloud Sync -->' +
+              '<section class="st-section' + sectionHiddenClass('cloud') + '" id="settings-sec-cloud" data-section="cloud">' +
+                '<div class="st-sec-head">' +
+                  '<h2 class="st-sec-title">云端自动保存与跨设备同步</h2>' +
+                  '<p class="st-sec-desc">开启后，每次增改服务器、部署记录或主题偏好都会自动防抖保存到云端；换任意电脑填入同一凭据即刻恢复</p>' +
+                '</div>' +
+
+                '<div class="st-cloud-status" data-role="cloud-status-box"></div>' +
+
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
+                    '<div class="st-field-label">开启自动云端保存</div>' +
+                    '<div class="st-field-desc">配置变更后自动延时 1.5 秒静默推送至云端，打开网页时自动拉取最新云端存档</div>' +
+                  '</div>' +
+                  '<div class="st-row-control">' +
+                    '<label class="wb-switch">' +
+                      '<input type="checkbox" data-cloud-toggle="enabled" />' +
+                      '<span class="wb-switch-track"></span>' +
+                    '</label>' +
+                  '</div>' +
+                '</div>' +
+
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
+                    '<div class="st-field-label">云端存储后端</div>' +
+                    '<div class="st-field-desc">GitHub 私有 Gist 适合 GitHub Pages 零成本使用；自建主控 Agent 适合直接存在你的服务器（如 hexoblog-server）</div>' +
+                  '</div>' +
+                  '<div class="st-row-control">' +
+                    '<div class="wb-segmented" role="radiogroup">' +
+                      '<button type="button" class="wb-segmented-item" data-cloud-provider="gist">GitHub 私有 Gist</button>' +
+                      '<button type="button" class="wb-segmented-item" data-cloud-provider="agent">自建主控 Agent</button>' +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+
+                '<!-- Provider: GitHub Private Gist -->' +
+                '<div class="st-cloud-panel" data-cloud-panel="gist">' +
+                  '<div class="st-row is-stack">' +
+                    '<div>' +
+                      '<label class="st-field-label" for="st-cloud-gist-token">GitHub Personal Access Token（仅需 gist 权限）</label>' +
+                      '<div class="st-cloud-tip">Token 仅保存在当前浏览器本地、绝不会上传到云端。<a href="https://github.com/settings/tokens/new?scopes=gist&description=MCP-Relay-Cloud-Sync" target="_blank" rel="noopener">点此快速生成一个仅含 gist 权限的 Token ↗</a></div>' +
+                    '</div>' +
+                    '<div class="st-cloud-input-row">' +
+                      '<input id="st-cloud-gist-token" class="wb-input wb-mono" type="password" data-cloud-input="gistToken" placeholder="ghp_... 或 github_pat_..." autocomplete="off" spellcheck="false" />' +
+                      '<button type="button" class="wb-btn wb-btn-icon" data-toggle-secret="st-cloud-gist-token" title="显示/隐藏 Token">' +
+                        '<span class="material-symbols-outlined">visibility</span>' +
+                      '</button>' +
+                    '</div>' +
+                  '</div>' +
+
+                  '<div class="st-row is-stack">' +
+                    '<div>' +
+                      '<label class="st-field-label" for="st-cloud-gist-id">Private Gist ID（可选，留空自动查找或创建）</label>' +
+                      '<div class="st-field-desc">首次同步会自动创建名为 <code class="wb-mono">mcp-relay-workbench-cloud-state.json</code> 的私有 Gist；换新电脑只需填同一 Token 即可自动发现</div>' +
+                    '</div>' +
+                    '<input id="st-cloud-gist-id" class="wb-input wb-mono" type="text" data-cloud-input="gistId" placeholder="留空自动匹配 / 创建私有 Gist" spellcheck="false" />' +
+                  '</div>' +
+                '</div>' +
+
+                '<!-- Provider: Self-hosted Master Agent -->' +
+                '<div class="st-cloud-panel is-hidden" data-cloud-panel="agent">' +
+                  '<div class="st-row is-stack">' +
+                    '<div class="st-row-top">' +
+                      '<div>' +
+                        '<label class="st-field-label" for="st-cloud-agent-url">主控服务器 Agent 地址</label>' +
+                        '<div class="st-field-desc">指向运行最新 <code class="wb-mono">agent/server.mjs</code> 的节点（支持 <code class="wb-mono">/api/workbench/state</code>）</div>' +
+                      '</div>' +
+                      '<button type="button" class="st-link-btn" data-action="cloud-fill-from-active">填入当前选中服务器</button>' +
+                    '</div>' +
+                    '<input id="st-cloud-agent-url" class="wb-input wb-mono" type="text" data-cloud-input="agentUrl" placeholder="https://mcp.example.com 或 http://127.0.0.1:8443" spellcheck="false" />' +
+                  '</div>' +
+
+                  '<div class="st-row is-stack">' +
+                    '<div>' +
+                      '<label class="st-field-label" for="st-cloud-agent-token">主控节点 Bearer Token</label>' +
+                      '<div class="st-field-desc">对应主控服务器的 <code class="wb-mono">MCP_RELAY_TOKEN</code></div>' +
+                    '</div>' +
+                    '<div class="st-cloud-input-row">' +
+                      '<input id="st-cloud-agent-token" class="wb-input wb-mono" type="password" data-cloud-input="agentToken" placeholder="mcpr_live_..." autocomplete="off" spellcheck="false" />' +
+                      '<button type="button" class="wb-btn wb-btn-icon" data-toggle-secret="st-cloud-agent-token" title="显示/隐藏 Token">' +
+                        '<span class="material-symbols-outlined">visibility</span>' +
+                      '</button>' +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+
+                '<div class="st-row is-stack">' +
+                  '<div>' +
+                    '<label class="st-field-label" for="st-cloud-passphrase">端到端加密口令（AES-256-GCM · 可选，强烈推荐）</label>' +
+                    '<div class="st-field-desc">填写后，你的服务器 SSH 私钥与 Token 会先在浏览器本地加密再上传云端；换新电脑输入同一口令即可解密恢复</div>' +
+                  '</div>' +
+                  '<div class="st-cloud-input-row">' +
+                    '<input id="st-cloud-passphrase" class="wb-input wb-mono" type="password" data-cloud-input="passphrase" placeholder="自定义同步加密口令（留空则不额外加密）" autocomplete="off" spellcheck="false" />' +
+                    '<button type="button" class="wb-btn wb-btn-icon" data-toggle-secret="st-cloud-passphrase" title="显示/隐藏口令">' +
+                      '<span class="material-symbols-outlined">visibility</span>' +
+                    '</button>' +
+                  '</div>' +
+                '</div>' +
+
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
+                    '<div class="st-field-label">启动时自动拉取云端最新配置</div>' +
+                    '<div class="st-field-desc">在新电脑或刷新网页打开时自动从云端恢复最近一次保存的工作台状态</div>' +
+                  '</div>' +
+                  '<div class="st-row-control">' +
+                    '<label class="wb-switch">' +
+                      '<input type="checkbox" data-cloud-toggle="autoPullOnBoot" />' +
+                      '<span class="wb-switch-track"></span>' +
+                    '</label>' +
+                  '</div>' +
+                '</div>' +
+
+                '<div class="st-row">' +
+                  '<div class="st-row-info">' +
+                    '<div class="st-field-label">手动同步操作</div>' +
+                    '<div class="st-field-desc">首次配置完成后，可先测试连通性，再立即保存或从云端拉取</div>' +
+                  '</div>' +
+                  '<div class="st-row-control">' +
+                    '<button type="button" class="wb-btn" data-action="cloud-test">' +
+                      '<span class="material-symbols-outlined" style="font-size:16px;">network_check</span>' +
+                      '<span>测试连接</span>' +
+                    '</button>' +
+                    '<button type="button" class="wb-btn" data-action="cloud-pull">' +
+                      '<span class="material-symbols-outlined" style="font-size:16px;">cloud_download</span>' +
+                      '<span>从云端拉取</span>' +
+                    '</button>' +
+                    '<button type="button" class="wb-btn wb-btn-primary" data-action="cloud-push">' +
+                      '<span class="material-symbols-outlined" style="font-size:16px;">cloud_upload</span>' +
+                      '<span>立即保存到云端</span>' +
+                    '</button>' +
+                  '</div>' +
+                '</div>' +
+              '</section>' +
+
               '<!-- 3. 部署默认策略 Deploy -->' +
               '<section class="st-section' + sectionHiddenClass('deploy') + '" id="settings-sec-deploy" data-section="deploy">' +
                 '<div class="st-sec-head">' +
@@ -2827,12 +2998,212 @@
             }
             return;
           }
+
+          if (act === 'cloud-fill-from-active') {
+            var stCur = ctx.store.getState();
+            var srv = (stCur.servers || []).find(function (s) { return s.id === stCur.activeServerId; }) || (stCur.servers || [])[0];
+            if (!srv) {
+              if (ctx.ui && typeof ctx.ui.toast === 'function') ctx.ui.toast('当前尚未添加任何服务器节点', 'warning');
+              return;
+            }
+            var baseUrl = (srv.gatewayProtocol === 'http' ? 'http' : 'https') + '://' + srv.host + ':' + (srv.gatewayPort || 8443);
+            if (window.MCPRelay && window.MCPRelay.cloudSync) {
+              window.MCPRelay.cloudSync.updateConfig({ agentUrl: baseUrl, agentToken: srv.token || '' });
+              syncCloudSyncUI();
+            }
+            if (ctx.ui && typeof ctx.ui.toast === 'function') {
+              ctx.ui.toast('已填入节点「' + srv.name + '」的地址与 Token', 'info');
+            }
+            return;
+          }
+
+          if (act === 'cloud-test') {
+            var csTest = window.MCPRelay && window.MCPRelay.cloudSync;
+            if (!csTest) return;
+            syncCloudInputsToConfig();
+            csTest.testConnection().then(function (res) {
+              syncCloudSyncUI();
+              if (ctx.ui && typeof ctx.ui.toast === 'function') {
+                ctx.ui.toast('云端连接成功：' + (res && res.detail ? res.detail : 'OK'), 'success', 3800);
+              }
+            }).catch(function (err) {
+              syncCloudSyncUI();
+              if (ctx.ui && typeof ctx.ui.toast === 'function') {
+                ctx.ui.toast(err && err.message ? err.message : '云端连接测试失败', 'error', 4200);
+              }
+            });
+            return;
+          }
+
+          if (act === 'cloud-push') {
+            var csPush = window.MCPRelay && window.MCPRelay.cloudSync;
+            if (!csPush) return;
+            syncCloudInputsToConfig();
+            csPush.pushNow().then(function (res) {
+              syncCloudSyncUI();
+              if (ctx.ui && typeof ctx.ui.toast === 'function') {
+                ctx.ui.toast('已成功保存到云端（r' + ((res && res.revision) || 1) + '）', 'success');
+              }
+            }).catch(function (err) {
+              syncCloudSyncUI();
+              if (ctx.ui && typeof ctx.ui.toast === 'function') {
+                ctx.ui.toast(err && err.message ? err.message : '保存到云端失败', 'error', 4200);
+              }
+            });
+            return;
+          }
+
+          if (act === 'cloud-pull') {
+            var csPull = window.MCPRelay && window.MCPRelay.cloudSync;
+            if (!csPull) return;
+            syncCloudInputsToConfig();
+            csPull.pullNow().then(function (res) {
+              syncCloudSyncUI();
+              syncDomWithState(ctx.store.getState());
+              if (ctx.ui && typeof ctx.ui.toast === 'function') {
+                if (res && res.exists) {
+                  ctx.ui.toast('已从云端恢复 ' + res.serversCount + ' 台服务器与 ' + res.mcpsCount + ' 个 MCP', 'success');
+                } else {
+                  ctx.ui.toast('云端尚无历史存档，请先点击「立即保存到云端」', 'info');
+                }
+              }
+            }).catch(function (err) {
+              syncCloudSyncUI();
+              if (ctx.ui && typeof ctx.ui.toast === 'function') {
+                ctx.ui.toast(err && err.message ? err.message : '从云端拉取失败', 'error', 4200);
+              }
+            });
+            return;
+          }
+        }
+
+        // Toggle password visibility for Cloud Sync secret inputs
+        var visBtn = target.closest('[data-toggle-secret]');
+        if (visBtn) {
+          var targetId = visBtn.getAttribute('data-toggle-secret');
+          var inp = targetId ? container.querySelector('#' + targetId) : null;
+          if (inp) {
+            var showing = inp.type === 'text';
+            inp.type = showing ? 'password' : 'text';
+            var ico = visBtn.querySelector('.material-symbols-outlined');
+            if (ico) ico.textContent = showing ? 'visibility' : 'visibility_off';
+          }
+          return;
+        }
+
+        // Switch Cloud Sync provider
+        var cpBtn = target.closest('[data-cloud-provider]');
+        if (cpBtn) {
+          var prov = cpBtn.getAttribute('data-cloud-provider');
+          if (prov && window.MCPRelay && window.MCPRelay.cloudSync) {
+            window.MCPRelay.cloudSync.updateConfig({ provider: prov });
+            syncCloudSyncUI();
+          }
+          return;
+        }
+      }
+
+      function syncCloudInputsToConfig() {
+        var cs = window.MCPRelay && window.MCPRelay.cloudSync;
+        if (!cs) return;
+        var patch = {};
+        var inputs = container.querySelectorAll('[data-cloud-input]');
+        for (var i = 0; i < inputs.length; i++) {
+          patch[inputs[i].getAttribute('data-cloud-input')] = inputs[i].value.trim();
+        }
+        cs.updateConfig(patch);
+      }
+
+      function syncCloudSyncUI() {
+        var cs = window.MCPRelay && window.MCPRelay.cloudSync;
+        if (!cs) return;
+        var c = cs.getConfig();
+        var st = cs.getStatus();
+
+        // Sync switches
+        var toggles = container.querySelectorAll('[data-cloud-toggle]');
+        for (var t = 0; t < toggles.length; t++) {
+          var tk = toggles[t].getAttribute('data-cloud-toggle');
+          toggles[t].checked = Boolean(c[tk]);
+        }
+
+        // Sync provider segmented buttons & panels
+        var provBtns = container.querySelectorAll('[data-cloud-provider]');
+        for (var p = 0; p < provBtns.length; p++) {
+          var pv = provBtns[p].getAttribute('data-cloud-provider');
+          provBtns[p].classList.toggle('is-active', pv === c.provider);
+        }
+        var panels = container.querySelectorAll('[data-cloud-panel]');
+        for (var k = 0; k < panels.length; k++) {
+          var pk = panels[k].getAttribute('data-cloud-panel');
+          panels[k].classList.toggle('is-hidden', pk !== c.provider);
+        }
+
+        // Sync inputs (preserve focus)
+        var cInputs = container.querySelectorAll('[data-cloud-input]');
+        for (var i = 0; i < cInputs.length; i++) {
+          var ik = cInputs[i].getAttribute('data-cloud-input');
+          if (document.activeElement !== cInputs[i]) {
+            cInputs[i].value = c[ik] || '';
+          }
+        }
+
+        // Status box
+        var box = container.querySelector('[data-role="cloud-status-box"]');
+        if (box) {
+          var tone = st.state === 'synced' ? 'is-synced' : (st.state === 'error' ? 'is-error' : (st.state === 'syncing' ? 'is-syncing' : ''));
+          box.className = 'st-cloud-status ' + tone;
+          var dotTone = st.state === 'synced' ? 'emerald' : (st.state === 'error' ? 'rose' : (st.state === 'syncing' ? 'cyan' : 'neutral'));
+          var timeStr = st.lastSyncedAt && ctx.ui && typeof ctx.ui.formatRelativeTime === 'function'
+            ? ctx.ui.formatRelativeTime(st.lastSyncedAt)
+            : (st.lastSyncedAt || '尚未同步');
+          var provLabel = c.provider === 'agent' ? '自建主控 Agent' : 'GitHub 私有 Gist';
+          var encLabel = c.passphrase ? ' · AES-256 加密' : '';
+          box.innerHTML =
+            '<div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
+              '<span class="wb-dot wb-dot-' + dotTone + (st.state === 'syncing' ? ' wb-dot-pulse' : '') + '"></span>' +
+              '<div style="min-width:0;">' +
+                '<div style="font-size:13px;font-weight:500;color:var(--text-primary);">' + safeEscape(ctx, st.message || '云同步') + '</div>' +
+                '<div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">' +
+                  safeEscape(ctx, provLabel + encLabel + (st.lastRevision ? ' · 版本 r' + st.lastRevision : '') + ' · 最近同步：' + timeStr) +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            '<span class="wb-badge ' + (c.enabled ? 'wb-badge-emerald' : 'wb-badge-neutral') + ' wb-mono">' +
+              (c.enabled ? 'AUTO SYNC ON' : 'LOCAL ONLY') +
+            '</span>';
         }
       }
 
       function onContainerChange(ev) {
         var el = ev.target;
         if (!el) return;
+
+        if (el.matches('[data-cloud-toggle]')) {
+          var ctKey = el.getAttribute('data-cloud-toggle');
+          if (window.MCPRelay && window.MCPRelay.cloudSync) {
+            var cPatch = {};
+            cPatch[ctKey] = Boolean(el.checked);
+            window.MCPRelay.cloudSync.updateConfig(cPatch);
+            syncCloudSyncUI();
+            if (ctKey === 'enabled' && el.checked && window.MCPRelay.cloudSync.isConfigured()) {
+              window.MCPRelay.cloudSync.pushNow().then(function () {
+                syncCloudSyncUI();
+                if (ctx.ui && typeof ctx.ui.toast === 'function') ctx.ui.toast('已开启自动云端保存并完成首次同步', 'success');
+              }).catch(function (err) {
+                syncCloudSyncUI();
+                if (ctx.ui && typeof ctx.ui.toast === 'function') ctx.ui.toast('已开启开关，但首次同步失败：' + (err && err.message ? err.message : ''), 'warning', 4200);
+              });
+            }
+          }
+          return;
+        }
+
+        if (el.matches('[data-cloud-input]')) {
+          syncCloudInputsToConfig();
+          syncCloudSyncUI();
+          return;
+        }
 
         if (el.matches('[data-role="export-mask-secrets"]')) {
           exportMaskSecrets = Boolean(el.checked);
@@ -2958,8 +3329,14 @@
       container._settingsController = controller;
 
       applyViewMode();
+      syncCloudSyncUI();
+
+      var unsubCloud = window.MCPRelay && window.MCPRelay.cloudSync
+        ? window.MCPRelay.cloudSync.subscribe(function () { syncCloudSyncUI(); })
+        : null;
 
       return function cleanup() {
+        if (unsubCloud) unsubCloud();
         container.removeEventListener('click', onContainerClick);
         container.removeEventListener('change', onContainerChange);
         container.removeEventListener('input', onContainerInput);

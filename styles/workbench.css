@@ -985,6 +985,55 @@ code, pre, kbd, .wb-mono {
   background: rgba(167, 139, 250, 0.08);
 }
 
+.wb-cloud-pill {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: var(--radius-full);
+  background: transparent;
+  border: 1px solid var(--border-default);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 500;
+  transition: border-color var(--transition-fast), background var(--transition-fast), color var(--transition-fast);
+}
+
+.wb-cloud-pill:hover {
+  background: var(--bg-card);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.wb-cloud-pill.is-synced {
+  color: var(--emerald);
+  border-color: var(--emerald-border);
+  background: var(--emerald-soft);
+}
+
+.wb-cloud-pill.is-syncing {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.wb-cloud-pill.is-error {
+  color: var(--rose);
+  border-color: var(--rose-border);
+  background: var(--rose-soft);
+}
+
+@keyframes wbSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.wb-cloud-pill.is-syncing .material-symbols-outlined {
+  animation: wbSpin 1.1s linear infinite;
+}
+
 .wb-topbar-actions {
   display: inline-flex;
   align-items: center;

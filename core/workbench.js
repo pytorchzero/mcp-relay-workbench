@@ -707,6 +707,10 @@
             '<button type="button" class="wb-btn wb-btn-icon wb-btn-sm" id="wb-theme-toggle-btn" title="切换浅色 / 深色主题" aria-label="切换浅色 / 深色主题" style="height:32px;width:32px">' +
               '<span class="material-symbols-outlined" style="font-size:16px">light_mode</span>' +
             '</button>' +
+            '<button type="button" class="wb-cloud-pill" id="wb-cloud-pill" title="配置或查看云端自动保存">' +
+              '<span class="material-symbols-outlined" style="font-size:15px">cloud_off</span>' +
+              '<span>云同步</span>' +
+            '</button>' +
             '<button type="button" class="wb-mode-pill" id="wb-mode-pill" title="点击切换 Mock 模拟 / Live 实连模式"></button>' +
             '<div class="wb-topbar-actions" id="wb-header-actions"></div>' +
             '<button type="button" class="wb-btn wb-btn-icon wb-btn-sm" id="wb-console-top-btn" title="切换底部控制台 (Ctrl+`)" style="display:none">' +
@@ -746,6 +750,7 @@
     els.serverMenu = document.getElementById('wb-server-menu');
     els.cmdTrigger = document.getElementById('wb-cmd-trigger');
     els.themeToggleBtn = document.getElementById('wb-theme-toggle-btn');
+    els.cloudPill = document.getElementById('wb-cloud-pill');
     els.modePill = document.getElementById('wb-mode-pill');
     els.headerActions = document.getElementById('wb-header-actions');
     els.consoleTopBtn = document.getElementById('wb-console-top-btn');
@@ -779,6 +784,12 @@
 
     if (els.themeToggleBtn) {
       els.themeToggleBtn.addEventListener('click', toggleLightDarkTheme);
+    }
+
+    if (els.cloudPill) {
+      els.cloudPill.addEventListener('click', function () {
+        navigate('settings', { section: 'cloud' });
+      });
     }
 
     els.modePill.addEventListener('click', toggleConnectionMode);
@@ -1045,6 +1056,9 @@
         '<span class="material-symbols-outlined" style="font-size:16px">' + (isLightNow ? 'dark_mode' : 'light_mode') + '</span>';
     }
 
+    // Cloud Sync Pill
+    renderCloudPill();
+
     // Mock / Live Mode Pill
     var isLive = state.settings.connectionMode === 'live';
     if (els.modePill) {
@@ -1053,6 +1067,48 @@
         '<span class="wb-dot ' + (isLive ? 'wb-dot-emerald wb-dot-pulse' : 'wb-dot-violet') + '"></span>' +
         '<span>' + (isLive ? 'Live Mode' : 'Mock Mode') + '</span>';
     }
+  }
+
+  function renderCloudPill() {
+    if (!els.cloudPill) return;
+    var cs = global.MCPRelay && global.MCPRelay.cloudSync;
+    if (!cs) {
+      els.cloudPill.style.display = 'none';
+      return;
+    }
+    var st = cs.getStatus();
+    var c = cs.getConfig();
+    var cls = 'wb-cloud-pill';
+    var icon = 'cloud_off';
+    var label = '云同步';
+    var tip = '点击开启云端自动保存（支持 GitHub 私有 Gist / 自建主控 Agent）';
+
+    if (st.state === 'syncing') {
+      cls += ' is-syncing';
+      icon = 'sync';
+      label = '同步中';
+      tip = st.message || '正在与云端同步配置…';
+    } else if (st.state === 'error') {
+      cls += ' is-error';
+      icon = 'warning';
+      label = '同步异常';
+      tip = '云同步出错：' + (st.error || st.message || '请检查凭据');
+    } else if (c.enabled && st.state === 'synced') {
+      cls += ' is-synced';
+      icon = 'cloud_done';
+      label = st.dirty ? '待保存' : '已云同步';
+      tip = '云端已同步 (' + (c.provider === 'agent' ? '主控 Agent' : 'GitHub Gist') + ')' + (st.lastSyncedAt ? ' · ' + formatRelativeTime(st.lastSyncedAt) : '');
+    } else if (c.enabled) {
+      icon = 'cloud_sync';
+      label = cs.isConfigured() ? '云同步就绪' : '待配置云端';
+      tip = st.message || '已开启自动云同步';
+    }
+
+    els.cloudPill.className = cls;
+    els.cloudPill.title = tip;
+    els.cloudPill.innerHTML =
+      '<span class="material-symbols-outlined" style="font-size:15px">' + icon + '</span>' +
+      '<span>' + escapeHtml(label) + '</span>';
   }
 
   function renderHeaderActions() {
@@ -1266,6 +1322,54 @@
       keywords: 'light dark theme mode 浅色 深色 主题 外观 日间 夜间',
       run: function () {
         toggleLightDarkTheme();
+      }
+    });
+
+    cmds.push({
+      group: '快捷操作',
+      icon: 'cloud_upload',
+      title: '立即保存配置到云端',
+      subtitle: '推送所有服务器配置与偏好到 GitHub 私有 Gist 或主控 Agent',
+      shortcut: 'Cloud',
+      keywords: 'cloud sync push save backup 云端 保存 同步 gist',
+      run: function () {
+        var cs = global.MCPRelay && global.MCPRelay.cloudSync;
+        if (!cs || !cs.isConfigured()) {
+          navigate('settings', { section: 'cloud' });
+          toast('请先配置云端同步凭据', 'info');
+          return;
+        }
+        cs.pushNow().then(function () {
+          toast('已成功保存工作台配置到云端', 'success');
+        }).catch(function (err) {
+          toast('云端保存失败：' + (err && err.message ? err.message : '请检查设置'), 'error', 4000);
+        });
+      }
+    });
+
+    cmds.push({
+      group: '快捷操作',
+      icon: 'cloud_download',
+      title: '从云端拉取最新配置',
+      subtitle: '拉取并恢复你在其他设备上保存的服务器与工作台配置',
+      shortcut: 'Cloud',
+      keywords: 'cloud sync pull restore 云端 拉取 恢复 同步 gist',
+      run: function () {
+        var cs = global.MCPRelay && global.MCPRelay.cloudSync;
+        if (!cs || !cs.isConfigured()) {
+          navigate('settings', { section: 'cloud' });
+          toast('请先配置云端同步凭据', 'info');
+          return;
+        }
+        cs.pullNow().then(function (res) {
+          if (res && res.exists) {
+            toast('已从云端拉取 ' + res.serversCount + ' 台服务器配置', 'success');
+          } else {
+            toast('云端暂无历史存档', 'info');
+          }
+        }).catch(function (err) {
+          toast('云端拉取失败：' + (err && err.message ? err.message : '请检查设置'), 'error', 4000);
+        });
       }
     });
 
@@ -1547,6 +1651,13 @@
 
     if (st) {
       st.subscribe(onStoreUpdate);
+    }
+
+    if (global.MCPRelay.cloudSync) {
+      global.MCPRelay.cloudSync.subscribe(function () {
+        renderCloudPill();
+      });
+      global.MCPRelay.cloudSync.attach();
     }
 
     var initialPage = resolveInitialPageId();
