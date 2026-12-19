@@ -2,6 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'mcp_relay_workbench_state_v2';
+  var UNDO_BACKUP_KEY = 'mcp_relay_undo_backup_v1';
   var MAX_CONSOLE_ENTRIES = 300;
   var MAX_MCP_LOGS = 250;
   var MAX_TRANSFERS = 50;
@@ -905,7 +906,115 @@
       };
     },
 
+    getUndoBackup: function () {
+      try {
+        var raw = global.localStorage && global.localStorage.getItem(UNDO_BACKUP_KEY);
+        if (!raw) return null;
+        var parsed = JSON.parse(raw);
+        if (!parsed || !parsed.state) return null;
+        return {
+          savedAt: parsed.savedAt || '',
+          reason: parsed.reason || 'backup',
+          serversCount: Number(parsed.serversCount) || 0,
+          mcpsCount: Number(parsed.mcpsCount) || 0,
+          skillsCount: Number(parsed.skillsCount) || 0
+        };
+      } catch (_) {
+        return null;
+      }
+    },
+
+    restoreUndoBackup: function () {
+      try {
+        var raw = global.localStorage && global.localStorage.getItem(UNDO_BACKUP_KEY);
+        if (!raw) return { ok: false, error: '没有可恢复的本地备份快照' };
+        var parsed = JSON.parse(raw);
+        if (!parsed || !parsed.state) return { ok: false, error: '备份快照数据无效' };
+        state = normalizeState(parsed.state);
+        applyAppearance(state.settings);
+        notify();
+        return {
+          ok: true,
+          serversCount: state.servers.length,
+          mcpsCount: state.mcps.length,
+          skillsCount: (state.skills || []).length
+        };
+      } catch (err) {
+        return { ok: false, error: (err && err.message) || '恢复备份失败' };
+      }
+    },
+
+    clearDemoDataOnly: function () {
+      var demo = createDemoFallbackState();
+      var toSet = function (arr) {
+        var m = {};
+        (Array.isArray(arr) ? arr : []).forEach(function (x) { if (x && x.id) m[x.id] = true; });
+        return m;
+      };
+      var demoSrvIds = toSet(demo.servers);
+      var demoMcpIds = toSet(demo.mcps);
+      var demoSkillIds = toSet(demo.skills);
+      var demoRuleIds = toSet(demo.agentRules);
+      var demoProfIds = toSet(demo.agentProfiles);
+      var demoVaultIds = toSet(demo.vaultSecrets);
+      var demoCronIds = toSet(demo.cronJobs);
+      var demoPghIds = toSet(demo.playgroundHistory);
+      var demoAudIds = toSet(demo.auditEvents);
+      var demoWhIds = toSet(demo.alertWebhooks);
+      var demoCatIds = toSet(demo.catalogCustom);
+
+      var removed = 0;
+      function filterOut(arr, idMap) {
+        var src = Array.isArray(arr) ? arr : [];
+        var kept = src.filter(function (item) {
+          if (item && idMap[item.id]) { removed++; return false; }
+          return true;
+        });
+        return kept;
+      }
+
+      state.servers = filterOut(state.servers, demoSrvIds);
+      state.mcps = filterOut(state.mcps, demoMcpIds);
+      state.skills = filterOut(state.skills, demoSkillIds);
+      state.agentRules = filterOut(state.agentRules, demoRuleIds);
+      state.agentProfiles = filterOut(state.agentProfiles, demoProfIds);
+      state.vaultSecrets = filterOut(state.vaultSecrets, demoVaultIds);
+      state.cronJobs = filterOut(state.cronJobs, demoCronIds);
+      state.playgroundHistory = filterOut(state.playgroundHistory, demoPghIds);
+      state.auditEvents = filterOut(state.auditEvents, demoAudIds);
+      state.alertWebhooks = filterOut(state.alertWebhooks, demoWhIds);
+      state.catalogCustom = filterOut(state.catalogCustom, demoCatIds);
+
+      if (!state.servers.some(function (s) { return s.id === state.activeServerId; })) {
+        var defSrv = state.servers.find(function (s) { return s.isDefault; }) || state.servers[0];
+        state.activeServerId = defSrv ? defSrv.id : null;
+      }
+      state.settings.connectionMode = 'live';
+      notify();
+      return { ok: true, removedCount: removed, remainingServers: state.servers.length };
+    },
+
     clearAllData: function () {
+      // Save automatic undo snapshot before wiping if any data exists
+      try {
+        var hasAny =
+          (state.servers && state.servers.length) ||
+          (state.mcps && state.mcps.length) ||
+          (state.skills && state.skills.length) ||
+          (state.vaultSecrets && state.vaultSecrets.length) ||
+          (state.agentRules && state.agentRules.length);
+        if (hasAny && global.localStorage) {
+          global.localStorage.setItem(UNDO_BACKUP_KEY, JSON.stringify({
+            savedAt: new Date().toISOString(),
+            reason: 'clearAllData',
+            serversCount: (state.servers || []).length,
+            mcpsCount: (state.mcps || []).length,
+            skillsCount: (state.skills || []).length,
+            state: deepClone(state)
+          }));
+        }
+      } catch (_) {}
+
       var clean = createCleanState();
       // Preserve user's visual appearance preferences while wiping servers/MCPs/logs
       var prev = state && state.settings ? state.settings : {};
@@ -920,11 +1029,32 @@
       clean.settings.connectionMode = 'live';
       state = clean;
       applyAppearance(state.settings);
+      global.__mcpRelaySkipNextCloudAutoPush = 'clear';
       notify();
+      global.__mcpRelaySkipNextCloudAutoPush = null;
       return state;
     },
 
     loadDemoData: function () {
+      // Save automatic undo snapshot before switching into demo sandbox
+      try {
+        var hasReal =
+          (state.servers && state.servers.length) ||
+          (state.mcps && state.mcps.length) ||
+          (state.skills && state.skills.length) ||
+          (state.vaultSecrets && state.vaultSecrets.length);
+        if (hasReal && state.settings && state.settings.connectionMode !== 'mock' && global.localStorage) {
+          global.localStorage.setItem(UNDO_BACKUP_KEY, JSON.stringify({
+            savedAt: new Date().toISOString(),
+            reason: 'loadDemoData',
+            serversCount: (state.servers || []).length,
+            mcpsCount: (state.mcps || []).length,
+            skillsCount: (state.skills || []).length,
+            state: deepClone(state)
+          }));
+        }
+      } catch (_) {}
+
       var demo = createDemoFallbackState();
       var prev = state && state.settings ? state.settings : {};
       demo.settings.themeVariant = prev.themeVariant || demo.settings.themeVariant;
@@ -937,7 +1067,9 @@
       demo.settings.connectionMode = 'mock';
       state = demo;
       applyAppearance(state.settings);
+      global.__mcpRelaySkipNextCloudAutoPush = 'demo';
       notify();
+      global.__mcpRelaySkipNextCloudAutoPush = null;
       return state;
     },
 

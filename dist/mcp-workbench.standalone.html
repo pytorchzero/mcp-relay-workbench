@@ -4145,6 +4145,7 @@ code, pre, kbd, .wb-mono {
   'use strict';
 
   var STORAGE_KEY = 'mcp_relay_workbench_state_v2';
+  var UNDO_BACKUP_KEY = 'mcp_relay_undo_backup_v1';
   var MAX_CONSOLE_ENTRIES = 300;
   var MAX_MCP_LOGS = 250;
   var MAX_TRANSFERS = 50;
@@ -5048,7 +5049,115 @@ code, pre, kbd, .wb-mono {
       };
     },
 
+    getUndoBackup: function () {
+      try {
+        var raw = global.localStorage && global.localStorage.getItem(UNDO_BACKUP_KEY);
+        if (!raw) return null;
+        var parsed = JSON.parse(raw);
+        if (!parsed || !parsed.state) return null;
+        return {
+          savedAt: parsed.savedAt || '',
+          reason: parsed.reason || 'backup',
+          serversCount: Number(parsed.serversCount) || 0,
+          mcpsCount: Number(parsed.mcpsCount) || 0,
+          skillsCount: Number(parsed.skillsCount) || 0
+        };
+      } catch (_) {
+        return null;
+      }
+    },
+
+    restoreUndoBackup: function () {
+      try {
+        var raw = global.localStorage && global.localStorage.getItem(UNDO_BACKUP_KEY);
+        if (!raw) return { ok: false, error: '没有可恢复的本地备份快照' };
+        var parsed = JSON.parse(raw);
+        if (!parsed || !parsed.state) return { ok: false, error: '备份快照数据无效' };
+        state = normalizeState(parsed.state);
+        applyAppearance(state.settings);
+        notify();
+        return {
+          ok: true,
+          serversCount: state.servers.length,
+          mcpsCount: state.mcps.length,
+          skillsCount: (state.skills || []).length
+        };
+      } catch (err) {
+        return { ok: false, error: (err && err.message) || '恢复备份失败' };
+      }
+    },
+
+    clearDemoDataOnly: function () {
+      var demo = createDemoFallbackState();
+      var toSet = function (arr) {
+        var m = {};
+        (Array.isArray(arr) ? arr : []).forEach(function (x) { if (x && x.id) m[x.id] = true; });
+        return m;
+      };
+      var demoSrvIds = toSet(demo.servers);
+      var demoMcpIds = toSet(demo.mcps);
+      var demoSkillIds = toSet(demo.skills);
+      var demoRuleIds = toSet(demo.agentRules);
+      var demoProfIds = toSet(demo.agentProfiles);
+      var demoVaultIds = toSet(demo.vaultSecrets);
+      var demoCronIds = toSet(demo.cronJobs);
+      var demoPghIds = toSet(demo.playgroundHistory);
+      var demoAudIds = toSet(demo.auditEvents);
+      var demoWhIds = toSet(demo.alertWebhooks);
+      var demoCatIds = toSet(demo.catalogCustom);
+
+      var removed = 0;
+      function filterOut(arr, idMap) {
+        var src = Array.isArray(arr) ? arr : [];
+        var kept = src.filter(function (item) {
+          if (item && idMap[item.id]) { removed++; return false; }
+          return true;
+        });
+        return kept;
+      }
+
+      state.servers = filterOut(state.servers, demoSrvIds);
+      state.mcps = filterOut(state.mcps, demoMcpIds);
+      state.skills = filterOut(state.skills, demoSkillIds);
+      state.agentRules = filterOut(state.agentRules, demoRuleIds);
+      state.agentProfiles = filterOut(state.agentProfiles, demoProfIds);
+      state.vaultSecrets = filterOut(state.vaultSecrets, demoVaultIds);
+      state.cronJobs = filterOut(state.cronJobs, demoCronIds);
+      state.playgroundHistory = filterOut(state.playgroundHistory, demoPghIds);
+      state.auditEvents = filterOut(state.auditEvents, demoAudIds);
+      state.alertWebhooks = filterOut(state.alertWebhooks, demoWhIds);
+      state.catalogCustom = filterOut(state.catalogCustom, demoCatIds);
+
+      if (!state.servers.some(function (s) { return s.id === state.activeServerId; })) {
+        var defSrv = state.servers.find(function (s) { return s.isDefault; }) || state.servers[0];
+        state.activeServerId = defSrv ? defSrv.id : null;
+      }
+      state.settings.connectionMode = 'live';
+      notify();
+      return { ok: true, removedCount: removed, remainingServers: state.servers.length };
+    },
+
     clearAllData: function () {
+      // Save automatic undo snapshot before wiping if any data exists
+      try {
+        var hasAny =
+          (state.servers && state.servers.length) ||
+          (state.mcps && state.mcps.length) ||
+          (state.skills && state.skills.length) ||
+          (state.vaultSecrets && state.vaultSecrets.length) ||
+          (state.agentRules && state.agentRules.length);
+        if (hasAny && global.localStorage) {
+          global.localStorage.setItem(UNDO_BACKUP_KEY, JSON.stringify({
+            savedAt: new Date().toISOString(),
+            reason: 'clearAllData',
+            serversCount: (state.servers || []).length,
+            mcpsCount: (state.mcps || []).length,
+            skillsCount: (state.skills || []).length,
+            state: deepClone(state)
+          }));
+        }
+      } catch (_) {}
+
       var clean = createCleanState();
       // Preserve user's visual appearance preferences while wiping servers/MCPs/logs
       var prev = state && state.settings ? state.settings : {};
@@ -5063,11 +5172,32 @@ code, pre, kbd, .wb-mono {
       clean.settings.connectionMode = 'live';
       state = clean;
       applyAppearance(state.settings);
+      global.__mcpRelaySkipNextCloudAutoPush = 'clear';
       notify();
+      global.__mcpRelaySkipNextCloudAutoPush = null;
       return state;
     },
 
     loadDemoData: function () {
+      // Save automatic undo snapshot before switching into demo sandbox
+      try {
+        var hasReal =
+          (state.servers && state.servers.length) ||
+          (state.mcps && state.mcps.length) ||
+          (state.skills && state.skills.length) ||
+          (state.vaultSecrets && state.vaultSecrets.length);
+        if (hasReal && state.settings && state.settings.connectionMode !== 'mock' && global.localStorage) {
+          global.localStorage.setItem(UNDO_BACKUP_KEY, JSON.stringify({
+            savedAt: new Date().toISOString(),
+            reason: 'loadDemoData',
+            serversCount: (state.servers || []).length,
+            mcpsCount: (state.mcps || []).length,
+            skillsCount: (state.skills || []).length,
+            state: deepClone(state)
+          }));
+        }
+      } catch (_) {}
+
       var demo = createDemoFallbackState();
       var prev = state && state.settings ? state.settings : {};
       demo.settings.themeVariant = prev.themeVariant || demo.settings.themeVariant;
@@ -5080,7 +5210,9 @@ code, pre, kbd, .wb-mono {
       demo.settings.connectionMode = 'mock';
       state = demo;
       applyAppearance(state.settings);
+      global.__mcpRelaySkipNextCloudAutoPush = 'demo';
       notify();
+      global.__mcpRelaySkipNextCloudAutoPush = null;
       return state;
     },
 
@@ -6243,6 +6375,25 @@ code, pre, kbd, .wb-mono {
 
     st.subscribe(function (nextState) {
       if (suppressNextStoreEvent) return;
+      var skipReason = global.__mcpRelaySkipNextCloudAutoPush;
+      if (skipReason) {
+        clearTimeout(debounceTimer);
+        if (cfg.enabled && isConfigured(cfg)) {
+          emitStatus({
+            state: 'idle',
+            dirty: true,
+            message: skipReason === 'demo'
+              ? '演示沙箱不会自动覆盖云端'
+              : '已保护云端备份（未自动覆盖空数据）'
+          });
+        }
+        return;
+      }
+      // Never auto-overwrite real cloud backup while browsing Mock demo mode
+      if (nextState && nextState.settings && nextState.settings.connectionMode === 'mock') {
+        clearTimeout(debounceTimer);
+        return;
+      }
       var fp = computeFingerprint(nextState);
       if (fp === lastPushedFingerprint) return;
       if (cfg.enabled && cfg.autoPush && isConfigured(cfg)) {
@@ -39831,12 +39982,20 @@ code, pre, kbd, .wb-mono {
                 '<div class="st-row">' +
                   '<div class="st-row-info">' +
                     '<div class="st-field-label">演示沙箱与数据重置</div>' +
-                    '<div class="st-field-desc">载入演示节点以便快速体验，或清空所有数据恢复空白 Live 工作台</div>' +
+                    '<div class="st-field-desc">「仅清演示数据」不会影响你自己的服务器；清空或载入演示前均会自动保留本地撤销备份且不会自动覆盖云端</div>' +
                   '</div>' +
-                  '<div class="st-row-control">' +
+                  '<div class="st-row-control" style="flex-wrap:wrap;justify-content:flex-end;">' +
+                    '<button type="button" class="wb-btn" data-action="clear-demo-only">' +
+                      '<span class="material-symbols-outlined" style="font-size:16px;">auto_fix_high</span>' +
+                      '<span>仅清演示数据</span>' +
+                    '</button>' +
                     '<button type="button" class="wb-btn" data-action="load-demo">' +
                       '<span class="material-symbols-outlined" style="font-size:16px;">science</span>' +
                       '<span>载入演示数据</span>' +
+                    '</button>' +
+                    '<button type="button" class="wb-btn" data-action="restore-undo-backup" data-role="restore-undo-btn"' + ((ctx.store && typeof ctx.store.getUndoBackup === 'function' && ctx.store.getUndoBackup()) ? '' : ' style="display:none;"') + '>' +
+                      '<span class="material-symbols-outlined" style="font-size:16px;">history</span>' +
+                      '<span>恢复清空前备份</span>' +
                     '</button>' +
                     '<button type="button" class="st-btn-danger-ghost" data-action="clear-all">' +
                       '<span class="material-symbols-outlined" style="font-size:16px;">delete_sweep</span>' +
@@ -40325,12 +40484,43 @@ code, pre, kbd, .wb-mono {
             return;
           }
 
+          if (act === 'clear-demo-only') {
+            if (typeof ctx.store.clearDemoDataOnly === 'function') {
+              var resDemo = ctx.store.clearDemoDataOnly();
+              syncDomWithState(ctx.store.getState());
+              if (ctx.ui && typeof ctx.ui.toast === 'function') {
+                ctx.ui.toast(
+                  resDemo.removedCount > 0
+                    ? ('已清除 ' + resDemo.removedCount + ' 条演示数据，保留了你的 ' + resDemo.remainingServers + ' 台真实服务器')
+                    : ('当前没有演示数据，已保留你的 ' + resDemo.remainingServers + ' 台服务器'),
+                  'success'
+                );
+              }
+            }
+            return;
+          }
+
+          if (act === 'restore-undo-backup') {
+            if (typeof ctx.store.restoreUndoBackup === 'function') {
+              var restored = ctx.store.restoreUndoBackup();
+              if (restored && restored.ok) {
+                syncDomWithState(ctx.store.getState());
+                if (ctx.ui && typeof ctx.ui.toast === 'function') {
+                  ctx.ui.toast('已恢复备份：' + restored.serversCount + ' 台服务器、' + restored.mcpsCount + ' 个 MCP、' + restored.skillsCount + ' 个 Skill', 'success');
+                }
+              } else if (ctx.ui && typeof ctx.ui.toast === 'function') {
+                ctx.ui.toast((restored && restored.error) || '没有可恢复的本地备份', 'warn');
+              }
+            }
+            return;
+          }
+
           if (act === 'load-demo' || act === 'reset-demo') {
             Promise.resolve(
               ctx.ui && typeof ctx.ui.confirm === 'function'
                 ? ctx.ui.confirm({
                     title: '载入演示沙箱数据？',
-                    message: '将载入 4 台示例服务器与 6 个示例 MCP 实例，并切换为 Mock 模拟模式方便体验。当前自定义节点将被替换（建议先导出备份）。',
+                    message: '将载入示例服务器与 MCP 实例并切换为 Mock 模式。系统会自动先为你保留本地撤销备份，且演示数据不会自动覆盖你的云端同步。',
                     confirmText: '载入演示数据',
                     cancelText: '取消',
                     danger: false
@@ -40347,25 +40537,34 @@ code, pre, kbd, .wb-mono {
               exportMaskSecrets = normalizeSettings(next.settings).maskSecretsByDefault;
               var cb = container.querySelector('[data-role="export-mask-secrets"]');
               if (cb) cb.checked = exportMaskSecrets;
+              var undoBtn = container.querySelector('[data-role="restore-undo-btn"]');
+              if (undoBtn && typeof ctx.store.getUndoBackup === 'function' && ctx.store.getUndoBackup()) {
+                undoBtn.style.display = '';
+              }
               syncDomWithState(next);
               if (ctx.ui && typeof ctx.ui.toast === 'function') {
-                ctx.ui.toast('已载入演示数据并切换至 Mock 模式', 'info');
+                ctx.ui.toast('已载入演示数据（原数据已保留本地恢复点，未覆盖云端）', 'info');
               }
             });
             return;
           }
 
           if (act === 'clear-all') {
+            var curSt = ctx.store.getState();
+            var srvNames = (curSt.servers || []).map(function (s) { return s.name; }).slice(0, 4).join('、');
+            var warnTarget = (curSt.servers || []).length > 0
+              ? ('将删除你当前的 ' + curSt.servers.length + ' 台服务器（' + srvNames + (curSt.servers.length > 4 ? ' 等' : '') + '）及全部本地配置。系统会自动保留一份本地恢复快照，且不会自动覆盖云端备份。')
+              : '此操作将清除所有本地记录并恢复为空白 Live 生产工作台（保留外观主题设置）。';
             Promise.resolve(
               ctx.ui && typeof ctx.ui.confirm === 'function'
                 ? ctx.ui.confirm({
-                    title: '清空全部服务器与 MCP 数据？',
-                    message: '此操作将清除所有服务器配置、MCP 实例记录与控制台日志，恢复为干净空白的 Live 生产工作台（保留当前外观主题设置）。',
+                    title: '清空全部本地服务器与配置？',
+                    message: warnTarget,
                     confirmText: '确认清空',
                     cancelText: '取消',
                     danger: true
                   })
-                : window.confirm('确定要清空全部服务器与 MCP 数据吗？')
+                : window.confirm('确定要清空全部本地服务器与配置吗？')
             ).then(function (ok) {
               if (!ok) return;
               if (typeof ctx.store.clearAllData === 'function') {
@@ -40375,9 +40574,13 @@ code, pre, kbd, .wb-mono {
               exportMaskSecrets = normalizeSettings(next.settings).maskSecretsByDefault;
               var cb = container.querySelector('[data-role="export-mask-secrets"]');
               if (cb) cb.checked = exportMaskSecrets;
+              var undoBtn = container.querySelector('[data-role="restore-undo-btn"]');
+              if (undoBtn && typeof ctx.store.getUndoBackup === 'function' && ctx.store.getUndoBackup()) {
+                undoBtn.style.display = '';
+              }
               syncDomWithState(next);
               if (ctx.ui && typeof ctx.ui.toast === 'function') {
-                ctx.ui.toast('已清空全部数据，当前为空白 Live 工作台', 'success');
+                ctx.ui.toast('已清空本地数据（可点「恢复清空前备份」撤销，云端未被覆盖）', 'success');
               }
             });
             return;

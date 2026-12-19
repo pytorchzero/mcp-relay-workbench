@@ -2494,12 +2494,20 @@
                 '<div class="st-row">' +
                   '<div class="st-row-info">' +
                     '<div class="st-field-label">演示沙箱与数据重置</div>' +
-                    '<div class="st-field-desc">载入演示节点以便快速体验，或清空所有数据恢复空白 Live 工作台</div>' +
+                    '<div class="st-field-desc">「仅清演示数据」不会影响你自己的服务器；清空或载入演示前均会自动保留本地撤销备份且不会自动覆盖云端</div>' +
                   '</div>' +
-                  '<div class="st-row-control">' +
+                  '<div class="st-row-control" style="flex-wrap:wrap;justify-content:flex-end;">' +
+                    '<button type="button" class="wb-btn" data-action="clear-demo-only">' +
+                      '<span class="material-symbols-outlined" style="font-size:16px;">auto_fix_high</span>' +
+                      '<span>仅清演示数据</span>' +
+                    '</button>' +
                     '<button type="button" class="wb-btn" data-action="load-demo">' +
                       '<span class="material-symbols-outlined" style="font-size:16px;">science</span>' +
                       '<span>载入演示数据</span>' +
+                    '</button>' +
+                    '<button type="button" class="wb-btn" data-action="restore-undo-backup" data-role="restore-undo-btn"' + ((ctx.store && typeof ctx.store.getUndoBackup === 'function' && ctx.store.getUndoBackup()) ? '' : ' style="display:none;"') + '>' +
+                      '<span class="material-symbols-outlined" style="font-size:16px;">history</span>' +
+                      '<span>恢复清空前备份</span>' +
                     '</button>' +
                     '<button type="button" class="st-btn-danger-ghost" data-action="clear-all">' +
                       '<span class="material-symbols-outlined" style="font-size:16px;">delete_sweep</span>' +
@@ -2988,12 +2996,43 @@
             return;
           }
 
+          if (act === 'clear-demo-only') {
+            if (typeof ctx.store.clearDemoDataOnly === 'function') {
+              var resDemo = ctx.store.clearDemoDataOnly();
+              syncDomWithState(ctx.store.getState());
+              if (ctx.ui && typeof ctx.ui.toast === 'function') {
+                ctx.ui.toast(
+                  resDemo.removedCount > 0
+                    ? ('已清除 ' + resDemo.removedCount + ' 条演示数据，保留了你的 ' + resDemo.remainingServers + ' 台真实服务器')
+                    : ('当前没有演示数据，已保留你的 ' + resDemo.remainingServers + ' 台服务器'),
+                  'success'
+                );
+              }
+            }
+            return;
+          }
+
+          if (act === 'restore-undo-backup') {
+            if (typeof ctx.store.restoreUndoBackup === 'function') {
+              var restored = ctx.store.restoreUndoBackup();
+              if (restored && restored.ok) {
+                syncDomWithState(ctx.store.getState());
+                if (ctx.ui && typeof ctx.ui.toast === 'function') {
+                  ctx.ui.toast('已恢复备份：' + restored.serversCount + ' 台服务器、' + restored.mcpsCount + ' 个 MCP、' + restored.skillsCount + ' 个 Skill', 'success');
+                }
+              } else if (ctx.ui && typeof ctx.ui.toast === 'function') {
+                ctx.ui.toast((restored && restored.error) || '没有可恢复的本地备份', 'warn');
+              }
+            }
+            return;
+          }
+
           if (act === 'load-demo' || act === 'reset-demo') {
             Promise.resolve(
               ctx.ui && typeof ctx.ui.confirm === 'function'
                 ? ctx.ui.confirm({
                     title: '载入演示沙箱数据？',
-                    message: '将载入 4 台示例服务器与 6 个示例 MCP 实例，并切换为 Mock 模拟模式方便体验。当前自定义节点将被替换（建议先导出备份）。',
+                    message: '将载入示例服务器与 MCP 实例并切换为 Mock 模式。系统会自动先为你保留本地撤销备份，且演示数据不会自动覆盖你的云端同步。',
                     confirmText: '载入演示数据',
                     cancelText: '取消',
                     danger: false
@@ -3010,25 +3049,34 @@
               exportMaskSecrets = normalizeSettings(next.settings).maskSecretsByDefault;
               var cb = container.querySelector('[data-role="export-mask-secrets"]');
               if (cb) cb.checked = exportMaskSecrets;
+              var undoBtn = container.querySelector('[data-role="restore-undo-btn"]');
+              if (undoBtn && typeof ctx.store.getUndoBackup === 'function' && ctx.store.getUndoBackup()) {
+                undoBtn.style.display = '';
+              }
               syncDomWithState(next);
               if (ctx.ui && typeof ctx.ui.toast === 'function') {
-                ctx.ui.toast('已载入演示数据并切换至 Mock 模式', 'info');
+                ctx.ui.toast('已载入演示数据（原数据已保留本地恢复点，未覆盖云端）', 'info');
               }
             });
             return;
           }
 
           if (act === 'clear-all') {
+            var curSt = ctx.store.getState();
+            var srvNames = (curSt.servers || []).map(function (s) { return s.name; }).slice(0, 4).join('、');
+            var warnTarget = (curSt.servers || []).length > 0
+              ? ('将删除你当前的 ' + curSt.servers.length + ' 台服务器（' + srvNames + (curSt.servers.length > 4 ? ' 等' : '') + '）及全部本地配置。系统会自动保留一份本地恢复快照，且不会自动覆盖云端备份。')
+              : '此操作将清除所有本地记录并恢复为空白 Live 生产工作台（保留外观主题设置）。';
             Promise.resolve(
               ctx.ui && typeof ctx.ui.confirm === 'function'
                 ? ctx.ui.confirm({
-                    title: '清空全部服务器与 MCP 数据？',
-                    message: '此操作将清除所有服务器配置、MCP 实例记录与控制台日志，恢复为干净空白的 Live 生产工作台（保留当前外观主题设置）。',
+                    title: '清空全部本地服务器与配置？',
+                    message: warnTarget,
                     confirmText: '确认清空',
                     cancelText: '取消',
                     danger: true
                   })
-                : window.confirm('确定要清空全部服务器与 MCP 数据吗？')
+                : window.confirm('确定要清空全部本地服务器与配置吗？')
             ).then(function (ok) {
               if (!ok) return;
               if (typeof ctx.store.clearAllData === 'function') {
@@ -3038,9 +3086,13 @@
               exportMaskSecrets = normalizeSettings(next.settings).maskSecretsByDefault;
               var cb = container.querySelector('[data-role="export-mask-secrets"]');
               if (cb) cb.checked = exportMaskSecrets;
+              var undoBtn = container.querySelector('[data-role="restore-undo-btn"]');
+              if (undoBtn && typeof ctx.store.getUndoBackup === 'function' && ctx.store.getUndoBackup()) {
+                undoBtn.style.display = '';
+              }
               syncDomWithState(next);
               if (ctx.ui && typeof ctx.ui.toast === 'function') {
-                ctx.ui.toast('已清空全部数据，当前为空白 Live 工作台', 'success');
+                ctx.ui.toast('已清空本地数据（可点「恢复清空前备份」撤销，云端未被覆盖）', 'success');
               }
             });
             return;

@@ -714,6 +714,25 @@
 
     st.subscribe(function (nextState) {
       if (suppressNextStoreEvent) return;
+      var skipReason = global.__mcpRelaySkipNextCloudAutoPush;
+      if (skipReason) {
+        clearTimeout(debounceTimer);
+        if (cfg.enabled && isConfigured(cfg)) {
+          emitStatus({
+            state: 'idle',
+            dirty: true,
+            message: skipReason === 'demo'
+              ? '演示沙箱不会自动覆盖云端'
+              : '已保护云端备份（未自动覆盖空数据）'
+          });
+        }
+        return;
+      }
+      // Never auto-overwrite real cloud backup while browsing Mock demo mode
+      if (nextState && nextState.settings && nextState.settings.connectionMode === 'mock') {
+        clearTimeout(debounceTimer);
+        return;
+      }
       var fp = computeFingerprint(nextState);
       if (fp === lastPushedFingerprint) return;
       if (cfg.enabled && cfg.autoPush && isConfigured(cfg)) {
