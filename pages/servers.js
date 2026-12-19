@@ -3946,15 +3946,15 @@
         });
       }
 
-      var copyBridgeBtn = els.tabPanel.querySelector('#srv-copy-bridge-cmd');
-      if (copyBridgeBtn) {
-        copyBridgeBtn.addEventListener('click', function () {
-          safeCopy(ui, 'node agent/ssh-bridge.mjs', '已复制本机 SSH Bridge 启动命令');
+      var gotoBsBtn = els.tabPanel.querySelector('#srv-copy-bridge-cmd');
+      if (gotoBsBtn) {
+        gotoBsBtn.addEventListener('click', function () {
+          openBootstrapTab();
         });
       }
 
       if (adapter && typeof adapter.checkSshBridgeHealth === 'function') {
-        adapter.checkSshBridgeHealth(1200).then(function (br) {
+        adapter.checkSshBridgeHealth(1500, server).then(function (br) {
           if (destroyed || uiState.activeTab !== 'diagnostics' || uiState.selectedId !== server.id) return;
           var iconEl = els.tabPanel.querySelector('#srv-ssh-bridge-icon');
           var textEl = els.tabPanel.querySelector('#srv-ssh-bridge-text');
@@ -3962,12 +3962,19 @@
           if (!textEl) return;
           if (br && br.available) {
             if (iconEl) iconEl.style.color = 'var(--emerald)';
-            textEl.innerHTML = '<strong>本机 SSH Bridge 已就绪</strong>（<code class="wb-mono">' + esc(br.bridgeUrl) + '</code>）— 点击「重新检测」将优先验证真实 SSH 端口、密码/私钥与远端运行时，并支持一键 SSH 部署 Agent。';
+            if (br.mode === 'cloud-agent') {
+              textEl.innerHTML = '<strong>云端免下载 SSH 跳板已就绪</strong>（由在线节点 <code class="wb-mono">' + esc(br.relayName) + '</code> 代连）— 无需在本机下载任何程序，可直接测试新裸机 SSH 密码/私钥并一键远程安装 Node.js 与 Agent。';
+            } else {
+              textEl.innerHTML = '<strong>本机 SSH Bridge 已就绪</strong>（<code class="wb-mono">' + esc(br.bridgeUrl) + '</code>）— 支持直接验证真实 SSH 密码/私钥并一键装机。';
+            }
             if (copyEl) copyEl.style.display = 'none';
           } else {
-            if (iconEl) iconEl.style.color = 'var(--amber)';
-            textEl.innerHTML = '<strong>未检测到本机 SSH Bridge</strong> — 浏览器无法直连原生 SSH 端口；在项目目录运行 <code class="wb-mono">node agent/ssh-bridge.mjs</code> 即可解锁真实 SSH 密码/私钥连通测试与一键推送部署。';
-            if (copyEl) copyEl.style.display = '';
+            if (iconEl) iconEl.style.color = 'var(--accent)';
+            textEl.innerHTML = '<strong>首台服务器免本地下载引导</strong> — 纯网页无法直连原生 SSH 端口；第 1 台全新机器（哪怕没装 Node.js）只需去「初始化与一键更新」复制全自动脚本到服务器粘贴一次。第 1 台上线后，后续新增所有裸机都由它直接在云端代测 SSH 并一键装机！';
+            if (copyEl) {
+              copyEl.innerHTML = '<span class="material-symbols-outlined" style="font-size:14px;">rocket_launch</span><span>去复制首台装机脚本</span>';
+              copyEl.style.display = '';
+            }
           }
         });
       }

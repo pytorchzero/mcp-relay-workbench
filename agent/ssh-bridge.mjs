@@ -504,24 +504,47 @@ async function handleSshBootstrap(req, res, headers) {
   const corsOrigin = body.corsOrigin || (body.corsEnabled !== false ? '*' : 'null');
   const steps = [];
 
-  // 1. Prepare remote dirs & verify Node >= 18
+  // 1. Prepare remote dirs & AUTO-INSTALL Node.js 22 LTS if remote bare server doesn't have Node >= 18!
   const prepCmd = [
+    'export PATH=$PATH:/usr/local/bin:$HOME/.local/node22/bin',
     `mkdir -p ${shellQuote(deployRoot + '/agent')} ${shellQuote(deployRoot + '/instances')}`,
     'NODE_BIN="$(command -v node || echo "")"',
-    'if [ -z "$NODE_BIN" ]; then echo "NO_NODE"; exit 2; fi',
+    'NODE_MAJOR=0',
+    'if [ -n "$NODE_BIN" ]; then NODE_MAJOR="$($NODE_BIN -v | sed -E \'s/^v([0-9]+).*/\\1/\')"; fi',
+    'if [ -z "$NODE_BIN" ] || [ "$NODE_MAJOR" -lt 18 ] 2>/dev/null; then',
+    '  ARCH="$(uname -m)"',
+    '  case "$ARCH" in x86_64|amd64) NARCH="x64" ;; aarch64|arm64) NARCH="arm64" ;; *) echo "UNSUPPORTED_ARCH=$ARCH"; exit 3 ;; esac',
+    '  NVER="v22.14.0"',
+    '  TARBALL="node-${NVER}-linux-${NARCH}.tar.xz"',
+    '  TMP_TAR="/tmp/${TARBALL}"',
+    '  curl -fsSL --connect-timeout 8 "https://npmmirror.com/mirrors/node/${NVER}/${TARBALL}" -o "$TMP_TAR" || curl -fsSL --connect-timeout 10 "https://nodejs.org/dist/${NVER}/${TARBALL}" -o "$TMP_TAR"',
+    '  if [ "$(id -u)" = "0" ]; then',
+    '    tar -xJf "$TMP_TAR" -C /usr/local --strip-components=1',
+    '    NODE_BIN="/usr/local/bin/node"',
+    '  else',
+    '    mkdir -p "$HOME/.local/node22"',
+    '    tar -xJf "$TMP_TAR" -C "$HOME/.local/node22" --strip-components=1',
+    '    NODE_BIN="$HOME/.local/node22/bin/node"',
+    '  fi',
+    '  rm -f "$TMP_TAR"',
+    '  echo "AUTO_INSTALLED_NODE=true"',
+    'fi',
     'echo "NODE_BIN=$NODE_BIN"',
     'echo "NODE_VER=$($NODE_BIN -v)"',
-  ].join(' && ');
+  ].join('\n');
 
-  const prep = await runSshCommand(body, prepCmd, 20_000);
+  const prep = await runSshCommand(body, prepCmd, 120_000);
   if (!prep.ok) {
-    const detail = prep.stdout.includes('NO_NODE')
-      ? '远端未安装 Node.js (>=18)，请先在服务器安装 Node.js 20/22 LTS 后重试'
-      : summarizeSshError(prep.stderr || prep.error, body.authType || 'agent');
+    const detail = summarizeSshError(prep.stderr || prep.stdout || prep.error, body.authType || 'agent');
     return sendJson(res, 400, { ok: false, error: detail, steps }, headers);
   }
   const prepKv = parseKvOutput(prep.stdout);
-  steps.push({ id: 'ssh', label: 'SSH 连接与目录准备', status: 'done', detail: `${sshUser}@${host}:${sshPort} · Node ${prepKv.NODE_VER || ''}` });
+  steps.push({
+    id: 'ssh',
+    label: prepKv.AUTO_INSTALLED_NODE === 'true' ? 'SSH 连接并自动安装 Node.js 22 LTS' : 'SSH 连接与目录准备',
+    status: 'done',
+    detail: `${sshUser}@${host}:${sshPort} · Node ${prepKv.NODE_VER || ''}`,
+  });
 
   // 2. SCP local agent files directly from workstation (zero GitHub network dependency!)
   const filesToCopy = ['server.mjs', 'stdio-bridge.mjs', 'package.json']

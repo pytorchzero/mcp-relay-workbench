@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import http from 'node:http';
+import net from 'node:net';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -13,7 +14,7 @@ import {
   buildSafeEnv,
 } from './stdio-bridge.mjs';
 
-const AGENT_VERSION = '1.3.0';
+const AGENT_VERSION = '1.3.1';
 const AGENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_UPDATE_SOURCE_BASE =
   process.env.MCP_RELAY_UPDATE_SOURCE ||
@@ -1601,6 +1602,7 @@ async function handleHealth(req, res, corsHeaders) {
       ok: true,
       agentVersion: AGENT_VERSION,
       selfUpdateSupported: true,
+      sshRelaySupported: true,
       supervisor: detectSupervisor(),
       fileHashes: await getLocalAgentFileHashes(),
       hostname: config.nodeId,
@@ -3752,6 +3754,14 @@ async function routeRequest(req, res) {
     await handleDiagnostics(req, res, corsHeaders);
     return;
   }
+  if (pathname === '/api/ssh/test' && req.method === 'POST') {
+    await handleCloudSshTest(req, res, corsHeaders);
+    return;
+  }
+  if (pathname === '/api/bootstrap' && req.method === 'POST') {
+    await handleCloudSshBootstrap(req, res, corsHeaders);
+    return;
+  }
   if (pathname === '/api/audit' && req.method === 'GET') {
     await handleGetAudit(req, res, urlObj, corsHeaders);
     return;
@@ -4276,6 +4286,484 @@ async function shutdown(signal) {
 
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+/* ============================================================================
+ * 13. Cloud SSH Relay & Zero-Preinstall Bare-Metal Auto-Provisioner
+ *     Allows an online Master Agent to SSH-test and 1-click provision
+ *     brand-new bare Linux servers (auto-installing Node.js 22 if missing!)
+ *     with ZERO local software required on the user's client PC/browser.
+ * ========================================================================== */
+
+const IS_WINDOWS_HOST = process.platform === 'win32';
+const AUTO_NODE_LTS_VER = 'v22.14.0';
+
+function sshShellQuote(val) {
+  return `'${String(val == null ? '' : val).replace(/'/g, "'\\''")}'`;
+}
+
+function validateSshTarget(body) {
+  const host = String(body?.host || '').trim();
+  const sshUser = String(body?.sshUser || 'root').trim();
+  const sshPort = Number(body?.sshPort) || 22;
+  if (!host || /\s/.test(host) || host.startsWith('-')) {
+    throw new HttpError(400, '无效的目标服务器 Host / IP');
+  }
+  if (!sshUser || /[\s'"`;$&|<>]/.test(sshUser) || sshUser.startsWith('-')) {
+    throw new HttpError(400, '无效的 SSH 用户名');
+  }
+  if (!Number.isFinite(sshPort) || sshPort < 1 || sshPort > 65535) {
+    throw new HttpError(400, 'SSH 端口必须在 1–65535 之间');
+  }
+  return { host, sshUser, sshPort };
+}
+
+function probeTcpSocket(host, port, timeoutMs = 5000) {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const sock = net.createConnection({ host, port });
+    let settled = false;
+    const done = (ok, errMsg) => {
+      if (settled) return;
+      settled = true;
+      sock.destroy();
+      resolve({ ok, latencyMs: Math.max(1, Date.now() - start), error: errMsg || null });
+    };
+    sock.setTimeout(timeoutMs);
+    sock.on('connect', () => done(true));
+    sock.on('timeout', () => done(false, `TCP 连接超时 (${timeoutMs}ms): ${host}:${port}`));
+    sock.on('error', (err) => done(false, `${err.code || 'ERR'}: ${err.message}`));
+  });
+}
+
+function runExecFile(cmd, args, opts = {}) {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    execFile(cmd, args, { windowsHide: true, maxBuffer: 2 * 1024 * 1024, ...opts }, (err, stdout, stderr) => {
+      resolve({
+        ok: !err,
+        exitCode: err ? (typeof err.code === 'number' ? err.code : 1) : 0,
+        stdout: String(stdout || ''),
+        stderr: String(stderr || ''),
+        error: err ? err.message : null,
+        durationMs: Math.max(1, Date.now() - start),
+      });
+    });
+  });
+}
+
+async function prepareSshInvocation(body, forScp = false) {
+  const { host, sshUser, sshPort } = validateSshTarget(body);
+  const authType = ['key', 'password', 'agent'].includes(body.authType) ? body.authType : 'agent';
+  const timeoutSec = Math.max(3, Math.min(30, Math.round((Number(body.connectTimeoutMs) || 8000) / 1000)));
+  const tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mcpr-relay-ssh-'));
+
+  const env = { ...process.env };
+  const args = [
+    '-o', 'StrictHostKeyChecking=accept-new',
+    '-o', `ConnectTimeout=${timeoutSec}`,
+    '-o', 'NumberOfPasswordPrompts=1',
+    forScp ? '-P' : '-p',
+    String(sshPort),
+  ];
+
+  if (body.bastionEnabled && String(body.bastionHost || '').trim()) {
+    const bHost = String(body.bastionHost).trim();
+    const bUser = String(body.bastionUser || 'root').trim();
+    const bPort = Number(body.bastionPort) || 22;
+    if (!/\s/.test(bHost) && !bHost.startsWith('-')) {
+      args.push('-J', `${bUser}@${bHost}:${bPort}`);
+    }
+  }
+
+  async function setupAskPass(secretText) {
+    const secretFile = path.join(tempDir, 'secret.txt');
+    await fsp.writeFile(secretFile, String(secretText), { mode: 0o600 });
+    let scriptPath;
+    if (IS_WINDOWS_HOST) {
+      scriptPath = path.join(tempDir, 'askpass.cmd');
+      await fsp.writeFile(
+        scriptPath,
+        `@echo off\r\n"${process.execPath}" -e "process.stdout.write(require('fs').readFileSync(process.argv[1],'utf8'))" "${secretFile}"\r\n`,
+        'utf8'
+      );
+    } else {
+      scriptPath = path.join(tempDir, 'askpass.sh');
+      await fsp.writeFile(scriptPath, `#!/bin/sh\ncat ${sshShellQuote(secretFile)}\n`, { mode: 0o700 });
+    }
+    env.SSH_ASKPASS = scriptPath;
+    env.SSH_ASKPASS_REQUIRE = 'force';
+    env.DISPLAY = env.DISPLAY || 'mcp-relay:0';
+  }
+
+  if (authType === 'key') {
+    const rawKey = String(body.sshPrivateKey || '').trim();
+    if (!rawKey) {
+      await fsp.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+      throw new HttpError(400, '已选择 SSH 私钥认证，但未填写私钥内容');
+    }
+    const keyFile = path.join(tempDir, 'id_key');
+    await fsp.writeFile(keyFile, rawKey.replace(/\r\n/g, '\n') + '\n', { mode: 0o600 });
+    if (IS_WINDOWS_HOST && process.env.USERNAME) {
+      await runExecFile('icacls', [keyFile, '/inheritance:r', '/grant:r', `${process.env.USERNAME}:(R)`], { timeout: 5000 });
+    }
+    args.push('-i', keyFile, '-o', 'IdentitiesOnly=yes');
+    if (String(body.sshPassphrase || '')) {
+      await setupAskPass(body.sshPassphrase);
+    } else {
+      args.push('-o', 'BatchMode=yes');
+    }
+  } else if (authType === 'password') {
+    const pwd = String(body.sshPassword || '');
+    if (!pwd) {
+      await fsp.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+      throw new HttpError(400, '已选择 SSH 密码认证，但未填写密码');
+    }
+    args.push('-o', 'PubkeyAuthentication=no', '-o', 'PreferredAuthentications=password,keyboard-interactive');
+    await setupAskPass(pwd);
+  } else {
+    args.push('-o', 'BatchMode=yes');
+  }
+
+  return {
+    host,
+    sshUser,
+    sshPort,
+    authType,
+    target: `${sshUser}@${host}`,
+    args,
+    env,
+    cleanup: () => fsp.rm(tempDir, { recursive: true, force: true }).catch(() => {}),
+  };
+}
+
+async function execRemoteSsh(body, remoteCmd, timeoutMs = 25_000) {
+  const ctx = await prepareSshInvocation(body, false);
+  try {
+    return await runExecFile('ssh', [...ctx.args, ctx.target, remoteCmd], { env: ctx.env, timeout: timeoutMs });
+  } finally {
+    await ctx.cleanup();
+  }
+}
+
+async function execRemoteScp(body, localFiles, remoteDir, timeoutMs = 35_000) {
+  const ctx = await prepareSshInvocation(body, true);
+  try {
+    return await runExecFile('scp', [...ctx.args, ...localFiles, `${ctx.target}:${remoteDir}`], { env: ctx.env, timeout: timeoutMs });
+  } finally {
+    await ctx.cleanup();
+  }
+}
+
+function parseSshKv(stdout) {
+  const out = {};
+  for (const line of String(stdout || '').split(/\r?\n/)) {
+    const idx = line.indexOf('=');
+    if (idx <= 0) continue;
+    out[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+  }
+  return out;
+}
+
+function formatFriendlySshError(stderr, authType) {
+  const s = String(stderr || '').trim();
+  if (/Permission denied/i.test(s)) {
+    if (authType === 'password') return 'SSH 密码认证被拒绝：请核对用户名与密码，或确认目标机允许密码登录';
+    if (authType === 'key') return 'SSH 私钥认证被拒绝：请确认私钥与目标机 authorized_keys 匹配';
+    return 'SSH 免密登录被拒绝：目标机未授权当前主控节点的公钥，请改选「SSH 密码」或粘贴「SSH 私钥」';
+  }
+  if (/Connection refused/i.test(s)) return 'SSH 端口连接被拒绝 (Connection refused)，请核对 SSH 端口号';
+  if (/timed out/i.test(s)) return 'SSH 握手超时，请检查主机 IP 与安全组防火墙';
+  return s.split(/\r?\n/).filter(Boolean).slice(-2).join(' | ') || 'SSH 连接失败';
+}
+
+async function handleCloudSshTest(req, res, corsHeaders) {
+  const body = (await readJsonBody(req, MAX_JSON_BODY_BYTES)) || {};
+  const { host, sshUser, sshPort } = validateSshTarget(body);
+  const gatewayPort = Number(body.gatewayPort) || 8443;
+  const deployRoot = String(body.deployRoot || '/opt/mcp-relay').trim() || '/opt/mcp-relay';
+  const token = String(body.token || '').trim();
+  const timeoutMs = Math.max(3000, Math.min(20000, Number(body.connectTimeoutMs) || 8000));
+  const checks = [];
+
+  const tcpRes = await probeTcpSocket(host, sshPort, timeoutMs);
+  checks.push({
+    id: 'tcp',
+    label: `TCP SSH 端口可达性 (:${sshPort})`,
+    status: tcpRes.ok ? 'pass' : 'fail',
+    latencyMs: tcpRes.latencyMs,
+    detail: tcpRes.ok ? `${host}:${sshPort} TCP open (${tcpRes.latencyMs}ms)` : tcpRes.error,
+  });
+
+  if (!tcpRes.ok) {
+    checks.push(
+      { id: 'ssh', label: 'SSH 鉴权与登录验证', status: 'fail', latencyMs: 0, detail: '跳过：SSH 端口不可达' },
+      { id: 'runtime', label: '远端运行时探测', status: 'fail', latencyMs: 0, detail: '跳过：SSH 未连通' },
+      { id: 'daemon', label: 'MCP Relay Agent 就绪', status: 'fail', latencyMs: 0, detail: '跳过：主机不可达' }
+    );
+    return sendJson(res, 200, { ok: false, sshOk: false, agentState: 'offline', rttMs: null, checks, runtimes: {}, error: tcpRes.error }, corsHeaders);
+  }
+
+  const probeCmd = [
+    'echo "__MCPR_BEGIN__"',
+    'echo "WHOAMI=$(whoami 2>/dev/null || echo unknown)"',
+    'echo "OS=$(uname -sr 2>/dev/null || echo linux)"',
+    'echo "NODE=$(export PATH=$PATH:/usr/local/bin:$HOME/.local/node22/bin; node -v 2>/dev/null || echo none)"',
+    'echo "PYTHON=$(python3 --version 2>/dev/null | awk \'{print $2}\' || echo none)"',
+    'echo "UV=$(export PATH=$PATH:$HOME/.local/bin; uv --version 2>/dev/null | awk \'{print $2}\' || echo none)"',
+    'echo "DOCKER=$(docker --version 2>/dev/null | sed -E \'s/Docker version ([^,]+).*/\\1/\' || echo none)"',
+    `echo "DISK_GB=$(df -BG ${sshShellQuote(deployRoot)} 2>/dev/null | awk 'NR==2{gsub(/G/,"",$4); print $4}' || df -BG / 2>/dev/null | awk 'NR==2{gsub(/G/,"",$4); print $4}' || echo 0)"`,
+    `echo "AGENT_HEALTH=$(curl -fsS --max-time 2 -H ${sshShellQuote('Authorization: Bearer ' + token)} http://127.0.0.1:${gatewayPort}/api/health 2>/dev/null || echo NOT_RUNNING)"`,
+    'echo "__MCPR_END__"',
+  ].join('; ');
+
+  let sshRes;
+  try {
+    sshRes = await execRemoteSsh(body, probeCmd, timeoutMs + 8000);
+  } catch (err) {
+    checks.push({ id: 'ssh', label: 'SSH 鉴权与登录验证', status: 'fail', latencyMs: 0, detail: err.message });
+    return sendJson(res, 200, { ok: false, sshOk: false, agentState: 'offline', rttMs: tcpRes.latencyMs, checks, runtimes: {}, error: err.message }, corsHeaders);
+  }
+
+  if (!sshRes.ok || !sshRes.stdout.includes('__MCPR_BEGIN__')) {
+    const errText = formatFriendlySshError(sshRes.stderr || sshRes.error, body.authType || 'agent');
+    checks.push(
+      { id: 'ssh', label: 'SSH 鉴权与登录验证', status: 'fail', latencyMs: sshRes.durationMs, detail: errText },
+      { id: 'runtime', label: '远端运行时探测', status: 'fail', latencyMs: 0, detail: '跳过：SSH 认证未通过' },
+      { id: 'daemon', label: 'MCP Relay Agent 就绪', status: 'fail', latencyMs: 0, detail: '跳过：SSH 认证未通过' }
+    );
+    return sendJson(res, 200, { ok: false, sshOk: false, agentState: 'offline', rttMs: tcpRes.latencyMs, checks, runtimes: {}, error: errText }, corsHeaders);
+  }
+
+  const kv = parseSshKv(sshRes.stdout);
+  const authLabel = body.authType === 'password' ? '密码认证' : (body.authType === 'key' ? '私钥认证' : '密钥/Agent');
+  checks.push({
+    id: 'ssh',
+    label: 'SSH 鉴权与登录验证',
+    status: 'pass',
+    latencyMs: sshRes.durationMs,
+    detail: `${kv.WHOAMI || sshUser}@${host}:${sshPort} (${authLabel}) · ${kv.OS || 'Linux'}`,
+  });
+
+  const norm = (v) => (v && v !== 'none' ? v : null);
+  const runtimes = {
+    node: norm(kv.NODE),
+    python3: norm(kv.PYTHON),
+    uv: norm(kv.UV),
+    docker: norm(kv.DOCKER),
+    bridge: 'not_installed',
+  };
+  const nodeMajor = runtimes.node ? parseInt(runtimes.node.replace(/^v/i, ''), 10) : 0;
+  const diskFreeGb = Number(kv.DISK_GB) || null;
+  const rtParts = [
+    runtimes.node ? `Node ${runtimes.node}` : 'Node 未安装（一键初始化时将自动安装 Node v22 LTS）',
+    runtimes.python3 ? `Python ${runtimes.python3}` : null,
+    runtimes.uv ? `uv ${runtimes.uv}` : null,
+    runtimes.docker ? `Docker ${runtimes.docker}` : null,
+  ].filter(Boolean);
+
+  checks.push({
+    id: 'runtime',
+    label: '远端运行时探测',
+    status: nodeMajor >= 18 ? 'pass' : 'warn',
+    latencyMs: 1,
+    detail: rtParts.join(' · ') + (diskFreeGb ? ` · 磁盘可用 ${diskFreeGb} GB` : ''),
+  });
+
+  let agentHealth = null;
+  if (kv.AGENT_HEALTH && kv.AGENT_HEALTH !== 'NOT_RUNNING') {
+    try { agentHealth = JSON.parse(kv.AGENT_HEALTH); } catch {}
+  }
+
+  let agentState = 'bare';
+  let agentVersion = '';
+  if (agentHealth && agentHealth.ok) {
+    agentState = 'ready';
+    agentVersion = agentHealth.agentVersion || AGENT_VERSION;
+    runtimes.bridge = 'ready';
+    const gwTcp = await probeTcpSocket(host, gatewayPort, 3000);
+    checks.push({
+      id: 'auth',
+      label: `Agent 网关与安全组 (:${gatewayPort})`,
+      status: gwTcp.ok ? 'pass' : 'warn',
+      latencyMs: gwTcp.latencyMs,
+      detail: gwTcp.ok
+        ? `公网 ${host}:${gatewayPort} 可达 · Bearer Token 校验通过`
+        : `远端 127.0.0.1:${gatewayPort} 已运行，但外部 :${gatewayPort} 不通（请放行云服务器安全组）`,
+    });
+    checks.push({
+      id: 'daemon',
+      label: 'MCP Relay Agent 就绪',
+      status: 'pass',
+      latencyMs: 2,
+      detail: `agent v${agentVersion} 运行中 · ${agentHealth.activeInstances || 0} 个活跃 MCP`,
+    });
+  } else {
+    checks.push({
+      id: 'daemon',
+      label: 'MCP Relay Agent 就绪',
+      status: 'warn',
+      latencyMs: 0,
+      detail: `SSH 已连通！目标机尚未运行 Agent — 点击「一键部署 Agent」将自动安装 Node.js（若缺失）并启动服务`,
+    });
+  }
+
+  sendJson(res, 200, {
+    ok: agentState === 'ready',
+    sshOk: true,
+    agentState,
+    agentVersion,
+    rttMs: tcpRes.latencyMs,
+    checks,
+    runtimes,
+    diskFreeGb,
+    relayedBy: config.nodeId,
+  }, corsHeaders);
+}
+
+async function handleCloudSshBootstrap(req, res, corsHeaders) {
+  const body = (await readJsonBody(req, MAX_JSON_BODY_BYTES)) || {};
+  const { host, sshUser, sshPort } = validateSshTarget(body);
+  const nodeName = String(body.name || host).trim();
+  const gatewayPort = Number(body.gatewayPort) || 8443;
+  const deployRoot = String(body.deployRoot || '/opt/mcp-relay').trim() || '/opt/mcp-relay';
+  const token = String(body.token || '').trim() || `mcpr_live_${crypto.randomBytes(16).toString('hex')}`;
+  const corsOrigin = body.corsOrigin || (body.corsEnabled !== false ? '*' : 'null');
+  const steps = [];
+
+  // 1. Prepare dirs & AUTO-INSTALL Node.js v22 LTS if remote bare machine has no Node >= 18!
+  const prepAndEnsureNodeCmd = [
+    'export PATH=$PATH:/usr/local/bin:$HOME/.local/node22/bin',
+    `mkdir -p ${sshShellQuote(deployRoot + '/agent')} ${sshShellQuote(deployRoot + '/instances')}`,
+    'NODE_BIN="$(command -v node || echo "")"',
+    'NODE_MAJOR=0',
+    'if [ -n "$NODE_BIN" ]; then NODE_MAJOR="$($NODE_BIN -v | sed -E \'s/^v([0-9]+).*/\\1/\')"; fi',
+    'if [ -z "$NODE_BIN" ] || [ "$NODE_MAJOR" -lt 18 ] 2>/dev/null; then',
+    '  ARCH="$(uname -m)"',
+    '  case "$ARCH" in x86_64|amd64) NARCH="x64" ;; aarch64|arm64) NARCH="arm64" ;; *) echo "UNSUPPORTED_ARCH=$ARCH"; exit 3 ;; esac',
+    `  NVER="${AUTO_NODE_LTS_VER}"`,
+    '  TARBALL="node-${NVER}-linux-${NARCH}.tar.xz"',
+    '  TMP_TAR="/tmp/${TARBALL}"',
+    '  curl -fsSL --connect-timeout 8 "https://npmmirror.com/mirrors/node/${NVER}/${TARBALL}" -o "$TMP_TAR" || curl -fsSL --connect-timeout 10 "https://nodejs.org/dist/${NVER}/${TARBALL}" -o "$TMP_TAR"',
+    '  if [ "$(id -u)" = "0" ]; then',
+    '    tar -xJf "$TMP_TAR" -C /usr/local --strip-components=1',
+    '    NODE_BIN="/usr/local/bin/node"',
+    '  else',
+    '    mkdir -p "$HOME/.local/node22"',
+    '    tar -xJf "$TMP_TAR" -C "$HOME/.local/node22" --strip-components=1',
+    '    NODE_BIN="$HOME/.local/node22/bin/node"',
+    '  fi',
+    '  rm -f "$TMP_TAR"',
+    '  echo "AUTO_INSTALLED_NODE=true"',
+    'fi',
+    'echo "NODE_BIN=$NODE_BIN"',
+    'echo "NODE_VER=$($NODE_BIN -v)"',
+  ].join('\n');
+
+  const prep = await execRemoteSsh(body, prepAndEnsureNodeCmd, 120_000);
+  if (!prep.ok) {
+    const detail = formatFriendlySshError(prep.stderr || prep.stdout || prep.error, body.authType || 'agent');
+    return sendJson(res, 400, { ok: false, error: `远端环境准备失败: ${detail}`, steps }, corsHeaders);
+  }
+  const prepKv = parseSshKv(prep.stdout);
+  steps.push({
+    id: 'ssh',
+    label: prepKv.AUTO_INSTALLED_NODE === 'true' ? 'SSH 连通并自动安装 Node.js 22 LTS' : 'SSH 连接与远端运行时就绪',
+    status: 'done',
+    detail: `${sshUser}@${host}:${sshPort} · Node ${prepKv.NODE_VER || ''}`,
+  });
+
+  // 2. SCP this agent's own server.mjs + stdio-bridge.mjs directly to the bare remote machine!
+  const filesToCopy = ['server.mjs', 'stdio-bridge.mjs', 'package.json']
+    .map((f) => path.join(AGENT_DIR, f))
+    .filter((p) => fs.existsSync(p));
+  const scpRes = await execRemoteScp(body, filesToCopy, `${deployRoot}/agent/`, 35_000);
+  if (!scpRes.ok) {
+    const detail = formatFriendlySshError(scpRes.stderr || scpRes.error, body.authType || 'agent');
+    return sendJson(res, 500, { ok: false, error: `SCP 推送 Agent 失败: ${detail}`, steps }, corsHeaders);
+  }
+  steps.push({ id: 'upload', label: '免下载直传 Agent 核心程序', status: 'done', detail: `已推送 ${filesToCopy.length} 个文件至 ${deployRoot}/agent/` });
+
+  // 3. Configure env & start systemd / nohup
+  const nodeBin = prepKv.NODE_BIN || '/usr/local/bin/node';
+  const envB64 = Buffer.from(
+    [
+      `MCP_RELAY_NODE_ID=${nodeName}`,
+      `MCP_RELAY_PORT=${gatewayPort}`,
+      `MCP_RELAY_TOKEN=${token}`,
+      `MCP_RELAY_ROOT=${deployRoot}`,
+      `MCP_RELAY_CORS_ORIGIN=${corsOrigin}`,
+    ].join('\n') + '\n',
+    'utf8'
+  ).toString('base64');
+
+  const startCmd = [
+    `echo ${sshShellQuote(envB64)} | base64 -d > ${sshShellQuote(deployRoot + '/agent.env')}`,
+    `chmod 600 ${sshShellQuote(deployRoot + '/agent.env')}`,
+    'if [ "$(id -u)" = "0" ] && command -v systemctl >/dev/null 2>&1; then',
+    '  mkdir -p /etc/mcp-relay',
+    `  cp ${sshShellQuote(deployRoot + '/agent.env')} /etc/mcp-relay/agent.env`,
+    '  chmod 600 /etc/mcp-relay/agent.env',
+    '  cat <<EOF > /etc/systemd/system/mcp-relay-agent.service',
+    '[Unit]',
+    `Description=MCP Relay Remote Agent (${nodeName})`,
+    'After=network-online.target',
+    'Wants=network-online.target',
+    '[Service]',
+    'Type=simple',
+    'Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+    'EnvironmentFile=/etc/mcp-relay/agent.env',
+    `WorkingDirectory=${deployRoot}`,
+    `ExecStart=${nodeBin} ${deployRoot}/agent/server.mjs`,
+    'Restart=always',
+    'RestartSec=3',
+    '[Install]',
+    'WantedBy=multi-user.target',
+    'EOF',
+    '  systemctl daemon-reload',
+    '  systemctl enable mcp-relay-agent.service >/dev/null 2>&1 || true',
+    '  systemctl restart mcp-relay-agent.service',
+    '  echo "MODE=systemd"',
+    'else',
+    '  pkill -f "agent/server.mjs" 2>/dev/null || true',
+    `  set -a; . ${sshShellQuote(deployRoot + '/agent.env')}; set +a`,
+    `  nohup ${sshShellQuote(nodeBin)} ${sshShellQuote(deployRoot + '/agent/server.mjs')} > ${sshShellQuote(deployRoot + '/agent.log')} 2>&1 < /dev/null &`,
+    '  echo "MODE=nohup"',
+    'fi',
+    'sleep 1.5',
+    `echo "HEALTH=$(curl -fsS --max-time 4 -H ${sshShellQuote('Authorization: Bearer ' + token)} http://127.0.0.1:${gatewayPort}/api/health 2>/dev/null || echo FAIL)"`,
+  ].join('\n');
+
+  const startRes = await execRemoteSsh(body, startCmd, 30_000);
+  const startKv = parseSshKv(startRes.stdout);
+  let health = null;
+  if (startKv.HEALTH && startKv.HEALTH !== 'FAIL') {
+    try { health = JSON.parse(startKv.HEALTH); } catch {}
+  }
+  if (!health || !health.ok) {
+    return sendJson(res, 500, { ok: false, error: '远端启动失败：' + String(startRes.stderr || startRes.stdout || '').slice(0, 300), steps }, corsHeaders);
+  }
+
+  steps.push({ id: 'start', label: `启动远端守护服务 (${startKv.MODE || 'systemd'})`, status: 'done', detail: `v${health.agentVersion || AGENT_VERSION} 监听 :${gatewayPort}` });
+
+  recordAudit({
+    type: 'deploy',
+    actor: getRequestActor(req),
+    target: `${nodeName} (${host}:${gatewayPort})`,
+    status: 'ok',
+    latencyMs: startRes.durationMs,
+    detail: `Provisioned remote bare node via SSH (${startKv.MODE || 'systemd'})`,
+  });
+
+  sendJson(res, 200, {
+    ok: true,
+    mode: startKv.MODE || 'systemd',
+    agentVersion: health.agentVersion || AGENT_VERSION,
+    runtimes: { ...(health.runtimes || {}), bridge: 'ready' },
+    diskFreeGb: health.diskFreeGb,
+    relayedBy: config.nodeId,
+    steps,
+  }, corsHeaders);
+}
 
 async function boot() {
   await ensureDirectoriesAndToken();

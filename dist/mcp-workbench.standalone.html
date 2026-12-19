@@ -8598,25 +8598,46 @@ code, pre, kbd, .wb-mono {
         ].join('\n');
       }
 
-      // Default: systemd Bash install script (auto-fetches latest server.mjs & stdio-bridge.mjs)
+      // Default: systemd Bash install script (works on 100% blank Linux VPS: auto-installs Node 22 LTS if missing + China mirror fallback!)
+      var mirrorRawBase = 'https://ghfast.top/' + rawBase;
       return [
         '#!/usr/bin/env bash',
         'set -euo pipefail',
         '# ==============================================================',
-        '# MCP Relay Agent Systemd 一键初始化 — Node: ' + name,
-        '# 首次执行后，后续更新可直接在工作台点击「一键拉取更新并重启」完成',
+        '# MCP Relay Agent 全自动零依赖装机脚本 — Node: ' + name,
+        '# 支持全新空白 Linux：若未安装 Node.js (>=18) 将自动安装 Node v22 LTS',
+        '# 自动兼容海外 GitHub 官方源与国内镜像加速，无需在本机下载任何文件',
         '# ==============================================================',
+        'export PATH="$PATH:/usr/local/bin:$HOME/.local/node22/bin"',
         'export MCP_RELAY_NODE_ID=' + shellQuote(name),
         'export MCP_RELAY_PORT=' + port,
         'export MCP_RELAY_TOKEN=' + shellQuote(token),
         'export MCP_RELAY_ROOT=' + shellQuote(deployRoot),
         'export MCP_RELAY_CORS_ORIGIN=' + shellQuote(corsOrigin),
         'RAW_BASE=' + shellQuote(rawBase),
+        'MIRROR_BASE=' + shellQuote(mirrorRawBase),
         '',
+        '# 1. 若远端未安装 Node.js >= 18，自动安装官方独立二进制包（优先国内 npmmirror / 自动回退 nodejs.org）',
+        'NODE_BIN="$(command -v node || echo "")"',
+        'NODE_MAJOR=0',
+        'if [ -n "$NODE_BIN" ]; then NODE_MAJOR="$($NODE_BIN -v | sed -E \'s/^v([0-9]+).*/\\1/\')"; fi',
+        'if [ -z "$NODE_BIN" ] || [ "$NODE_MAJOR" -lt 18 ] 2>/dev/null; then',
+        '  echo "[MCP Relay] 检测到远端未安装 Node.js >= 18，正在自动安装 Node.js v22.14.0 LTS..."',
+        '  case "$(uname -m)" in x86_64|amd64) NARCH="x64" ;; aarch64|arm64) NARCH="arm64" ;; *) echo "不支持的架构: $(uname -m)"; exit 1 ;; esac',
+        '  TARBALL="node-v22.14.0-linux-${NARCH}.tar.xz"',
+        '  curl -fsSL --connect-timeout 8 "https://npmmirror.com/mirrors/node/v22.14.0/${TARBALL}" -o "/tmp/${TARBALL}" || \\',
+        '    curl -fsSL --connect-timeout 12 "https://nodejs.org/dist/v22.14.0/${TARBALL}" -o "/tmp/${TARBALL}"',
+        '  sudo tar -xJf "/tmp/${TARBALL}" -C /usr/local --strip-components=1',
+        '  rm -f "/tmp/${TARBALL}"',
+        '  NODE_BIN="/usr/local/bin/node"',
+        'fi',
+        '',
+        '# 2. 自动拉取最新 Agent 核心程序（GitHub 官方源失败时自动切换镜像源）',
         'sudo mkdir -p "$MCP_RELAY_ROOT/agent" "$MCP_RELAY_ROOT/instances" /etc/mcp-relay',
-        'sudo curl -fsSL "$RAW_BASE/server.mjs" -o "$MCP_RELAY_ROOT/agent/server.mjs"',
-        'sudo curl -fsSL "$RAW_BASE/stdio-bridge.mjs" -o "$MCP_RELAY_ROOT/agent/stdio-bridge.mjs"',
-        'sudo curl -fsSL "$RAW_BASE/package.json" -o "$MCP_RELAY_ROOT/agent/package.json"',
+        'for FILE in server.mjs stdio-bridge.mjs package.json; do',
+        '  sudo curl -fsSL --connect-timeout 8 "$RAW_BASE/$FILE" -o "$MCP_RELAY_ROOT/agent/$FILE" || \\',
+        '    sudo curl -fsSL --connect-timeout 12 "$MIRROR_BASE/$FILE" -o "$MCP_RELAY_ROOT/agent/$FILE"',
+        'done',
         '',
         'cat <<EOF | sudo tee /etc/mcp-relay/agent.env >/dev/null',
         'MCP_RELAY_NODE_ID=' + name,
@@ -8627,8 +8648,7 @@ code, pre, kbd, .wb-mono {
         'EOF',
         'sudo chmod 600 /etc/mcp-relay/agent.env',
         '',
-        '# 注册 systemd 守护服务',
-        'NODE_BIN="$(command -v node || echo ' + shellQuote(server.nodePath || '/usr/bin/node') + ')"',
+        '# 3. 注册并启动 systemd 守护服务',
         'cat <<EOF | sudo tee /etc/systemd/system/mcp-relay-agent.service >/dev/null',
         '[Unit]',
         'Description=MCP Relay Remote Agent (' + name + ')',
@@ -8637,6 +8657,7 @@ code, pre, kbd, .wb-mono {
         '',
         '[Service]',
         'Type=simple',
+        'Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
         'EnvironmentFile=/etc/mcp-relay/agent.env',
         'WorkingDirectory=' + deployRoot,
         'ExecStart=${NODE_BIN} ' + deployRoot + '/agent/server.mjs',
@@ -8848,51 +8869,132 @@ code, pre, kbd, .wb-mono {
     };
   }
 
-  function checkSshBridgeHealth(timeoutMs) {
+  function checkSshBridgeHealth(timeoutMs, targetServer) {
+    var st = getStore();
     var bridgeUrl = getSshBridgeUrl();
-    if (!bridgeUrl || typeof global.fetch !== 'function') {
-      return Promise.resolve({ available: false, bridgeUrl: bridgeUrl });
+    if (typeof global.fetch !== 'function') {
+      return Promise.resolve({ available: false, mode: 'none', bridgeUrl: bridgeUrl });
     }
-    var controller = typeof AbortController === 'function' ? new AbortController() : null;
-    var timer = controller ? global.setTimeout(function () { controller.abort(); }, timeoutMs || 1200) : null;
-    return global.fetch(bridgeUrl + '/api/health', {
-      method: 'GET',
-      mode: 'cors',
-      signal: controller ? controller.signal : undefined
-    }).then(
-      function (res) {
-        if (timer) global.clearTimeout(timer);
-        if (!res.ok) return { available: false, bridgeUrl: bridgeUrl };
-        return res.json().then(function (d) {
-          return {
-            available: Boolean(d && d.ok),
-            bridgeUrl: bridgeUrl,
-            bridgeVersion: (d && d.bridgeVersion) || '1.0.0',
-            sshVersion: (d && d.sshVersion) || ''
-          };
-        }).catch(function () { return { available: false, bridgeUrl: bridgeUrl }; });
-      },
-      function () {
-        if (timer) global.clearTimeout(timer);
-        return { available: false, bridgeUrl: bridgeUrl };
+
+    // 1. Prefer an already-online Cloud Agent (ZERO local download needed on user's computer!)
+    var candidates = [];
+    if (st) {
+      var allServers = st.getState().servers || [];
+      allServers.forEach(function (s) {
+        if (!s || s.agentState !== 'ready' || !s.host || !s.token) return;
+        // Prefer a different ready server as SSH relay, or allow self if already ready
+        if (!targetServer || s.id !== targetServer.id) candidates.unshift(s);
+        else candidates.push(s);
+      });
+    }
+    if (global.MCPRelay && global.MCPRelay.cloudSync && typeof global.MCPRelay.cloudSync.getConfig === 'function') {
+      var csCfg = global.MCPRelay.cloudSync.getConfig();
+      if (csCfg && csCfg.provider === 'agent' && csCfg.agentUrl && csCfg.agentToken) {
+        candidates.push({
+          id: 'cloud-master',
+          name: '主控云节点',
+          customBaseUrl: String(csCfg.agentUrl).trim().replace(/\/+$/, ''),
+          token: csCfg.agentToken
+        });
       }
-    );
+    }
+
+    function probeCloudCandidate(idx) {
+      if (idx >= candidates.length) return Promise.resolve(null);
+      var cand = candidates[idx];
+      var baseUrl = cand.customBaseUrl || getServerGatewayBaseUrl(cand);
+      if (!baseUrl) return probeCloudCandidate(idx + 1);
+      var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      var tmr = ctrl ? global.setTimeout(function () { ctrl.abort(); }, timeoutMs || 1800) : null;
+      return global.fetch(baseUrl + '/api/health', {
+        method: 'GET',
+        mode: 'cors',
+        headers: {
+          Accept: 'application/json',
+          Authorization: 'Bearer ' + cand.token,
+          'X-MCP-Relay-Token': cand.token
+        },
+        signal: ctrl ? ctrl.signal : undefined
+      }).then(function (r) {
+        if (tmr) global.clearTimeout(tmr);
+        if (!r.ok) return probeCloudCandidate(idx + 1);
+        return r.json().then(function (d) {
+          if (d && d.ok && d.sshRelaySupported) {
+            return {
+              available: true,
+              mode: 'cloud-agent',
+              relayName: cand.name || d.hostname || '云端在线节点',
+              bridgeUrl: baseUrl,
+              token: cand.token,
+              bridgeVersion: d.agentVersion || '1.3.1'
+            };
+          }
+          return probeCloudCandidate(idx + 1);
+        }).catch(function () { return probeCloudCandidate(idx + 1); });
+      }, function () {
+        if (tmr) global.clearTimeout(tmr);
+        return probeCloudCandidate(idx + 1);
+      });
+    }
+
+    return probeCloudCandidate(0).then(function (cloudRelay) {
+      if (cloudRelay) return cloudRelay;
+
+      // 2. Fallback: optional local 127.0.0.1:17320 SSH Bridge if user happens to run it
+      if (!bridgeUrl) return { available: false, mode: 'none', bridgeUrl: '' };
+      var controller = typeof AbortController === 'function' ? new AbortController() : null;
+      var timer = controller ? global.setTimeout(function () { controller.abort(); }, timeoutMs || 1000) : null;
+      return global.fetch(bridgeUrl + '/api/health', {
+        method: 'GET',
+        mode: 'cors',
+        signal: controller ? controller.signal : undefined
+      }).then(
+        function (res) {
+          if (timer) global.clearTimeout(timer);
+          if (!res.ok) return { available: false, mode: 'none', bridgeUrl: bridgeUrl };
+          return res.json().then(function (d) {
+            return {
+              available: Boolean(d && d.ok),
+              mode: 'local-bridge',
+              relayName: '本机 SSH Bridge',
+              bridgeUrl: bridgeUrl,
+              token: '',
+              bridgeVersion: (d && d.bridgeVersion) || '1.0.0',
+              sshVersion: (d && d.sshVersion) || ''
+            };
+          }).catch(function () { return { available: false, mode: 'none', bridgeUrl: bridgeUrl }; });
+        },
+        function () {
+          if (timer) global.clearTimeout(timer);
+          return { available: false, mode: 'none', bridgeUrl: bridgeUrl };
+        }
+      );
+    });
+  }
+
+  function buildRelayHeaders(relay) {
+    var h = { 'Content-Type': 'application/json', Accept: 'application/json' };
+    if (relay && relay.token) {
+      h['Authorization'] = 'Bearer ' + relay.token;
+      h['X-MCP-Relay-Token'] = relay.token;
+    }
+    return h;
   }
 
   adapter.checkSshBridgeHealth = checkSshBridgeHealth;
 
   function runLiveDiagnostics(server, notifyStep) {
     var st = getStore();
-    var bridgeUrl = getSshBridgeUrl();
     logConsole('INFO', server.name, 'diagnostics', 'Live Mode 开始链路诊断 -> ' + server.host + ' (SSH :' + (server.sshPort || 22) + ' / Gateway :' + server.gatewayPort + ')', 'diagnostics');
 
-    return checkSshBridgeHealth(1200).then(function (bridge) {
+    return checkSshBridgeHealth(1500, server).then(function (bridge) {
       if (bridge.available) {
-        logConsole('INFO', server.name, 'diagnostics', '检测到本机 SSH Bridge (' + bridgeUrl + ')，优先执行真实 SSH 鉴权与运行时探测...', 'diagnostics');
-        return global.fetch(bridgeUrl + '/api/ssh/test', {
+        var relayLabel = bridge.mode === 'cloud-agent' ? ('云端节点 ' + bridge.relayName) : bridge.relayName;
+        logConsole('INFO', server.name, 'diagnostics', '正通过 [' + relayLabel + '] 执行真实 SSH 鉴权与远端环境探测...', 'diagnostics');
+        return global.fetch(bridge.bridgeUrl + '/api/ssh/test', {
           method: 'POST',
           mode: 'cors',
-          headers: { 'Content-Type': 'application/json' },
+          headers: buildRelayHeaders(bridge),
           body: JSON.stringify(buildSshBridgePayload(server))
         }).then(function (res) {
           return res.json().then(function (data) { return { okHttp: res.ok, data: data || {} }; });
@@ -8905,7 +9007,7 @@ code, pre, kbd, .wb-mono {
           if (st && server.id) {
             st.updateServer(server.id, {
               agentState: nextState,
-              agentVersion: d.agentVersion || (nextState === 'ready' ? (server.agentVersion || '1.3.0') : ''),
+              agentVersion: d.agentVersion || (nextState === 'ready' ? (server.agentVersion || '1.3.1') : ''),
               latencyMs: d.rttMs !== undefined ? d.rttMs : server.latencyMs,
               runtimes: rt,
               diskFreeGb: d.diskFreeGb !== undefined && d.diskFreeGb !== null ? d.diskFreeGb : server.diskFreeGb,
@@ -8918,9 +9020,9 @@ code, pre, kbd, .wb-mono {
             server.name,
             'diagnostics',
             nextState === 'ready'
-              ? ('SSH 与 Agent 网关全部通过 · RTT ' + (d.rttMs || 0) + 'ms · v' + (d.agentVersion || '1.3.0'))
+              ? ('SSH 与 Agent 网关全部通过 · RTT ' + (d.rttMs || 0) + 'ms · v' + (d.agentVersion || '1.3.1'))
               : (d.sshOk
-                  ? ('SSH 连通与鉴权通过 (' + (d.rttMs || 0) + 'ms)，远端尚未安装 Agent，可直接点击「一键部署 Agent」')
+                  ? ('SSH 连通与鉴权通过 (' + (d.rttMs || 0) + 'ms)，远端尚未安装 Agent，直接点击「初始化与一键更新」即可自动安装 Node.js 与 Agent')
                   : ('SSH 连接失败: ' + (d.error || '请核对 IP、端口与密钥/密码'))),
             'diagnostics'
           );
@@ -8932,12 +9034,14 @@ code, pre, kbd, .wb-mono {
             agentState: nextState,
             runtimes: rt,
             viaSshBridge: true,
+            relayMode: bridge.mode,
+            relayName: bridge.relayName,
             error: d.error || null
           };
         });
       }
 
-      // No Local SSH Bridge running -> probe Agent HTTP/HTTPS gateway directly from browser
+      // 0 online relay nodes so far -> probe target's Agent HTTP/HTTPS gateway directly
       return liveFetch(server, '/api/diagnostics', { method: 'POST' })
         .catch(function (err) {
           if (err && err.status === 404) {
@@ -8948,14 +9052,14 @@ code, pre, kbd, .wb-mono {
                 data: {
                   ok: true,
                   rttMs: hRes.elapsed,
-                  agentVersion: h.agentVersion || '1.3.0',
+                  agentVersion: h.agentVersion || '1.3.1',
                   runtimes: h.runtimes || {},
                   diskFreeGb: h.diskFreeGb,
                   checks: [
                     { id: 'tcp', label: 'TCP 网关可达性', status: 'pass', latencyMs: hRes.elapsed, detail: getServerGatewayBaseUrl(server) + ' reachable' },
                     { id: 'auth', label: 'Bearer Token 鉴权', status: 'pass', latencyMs: 2, detail: 'Token accepted by /api/health' },
                     { id: 'runtime', label: '远端运行时探测', status: 'pass', latencyMs: 8, detail: 'Node ' + ((h.runtimes && h.runtimes.node) || 'detected') },
-                    { id: 'daemon', label: 'MCP Relay Agent 就绪', status: 'pass', latencyMs: 2, detail: 'agent v' + (h.agentVersion || '1.3.0') }
+                    { id: 'daemon', label: 'MCP Relay Agent 就绪', status: 'pass', latencyMs: 2, detail: 'agent v' + (h.agentVersion || '1.3.1') }
                   ]
                 }
               };
@@ -8973,7 +9077,7 @@ code, pre, kbd, .wb-mono {
               checks.forEach(notifyStep);
               var rttMs = d.rttMs !== undefined ? d.rttMs : diagRes.elapsed;
               var runtimes = Object.assign({ bridge: 'ready' }, h.runtimes || d.runtimes || {});
-              var agentVersion = h.agentVersion || d.agentVersion || '1.3.0';
+              var agentVersion = h.agentVersion || d.agentVersion || '1.3.1';
               if (st && server.id) {
                 st.updateServer(server.id, {
                   agentState: 'ready',
@@ -9000,10 +9104,10 @@ code, pre, kbd, .wb-mono {
             : [
                 {
                   id: 'ssh',
-                  label: 'SSH 连通性测试 (:' + (server.sshPort || 22) + ')',
+                  label: '首台裸机引导提示 (SSH :' + (server.sshPort || 22) + ')',
                   status: 'warn',
                   latencyMs: 0,
-                  detail: '浏览器安全沙箱无法直连原生 SSH 端口；在本机运行 node agent/ssh-bridge.mjs 后，即可用你填写的 SSH 密码/私钥直接测试 SSH 并一键推送部署 Agent'
+                  detail: '当前尚无任何已上线的云端节点可代发 SSH 请求（纯静态网页本身不能直连 SSH 端口）。首台裸机请切到「初始化与一键更新」复制全自动脚本到服务器粘贴一次（若无 Node.js 也会自动安装）；首台上线后，后续所有新裸机即可直接从网页免下载测 SSH 并一键装机！'
                 },
                 {
                   id: 'tcp',
@@ -9011,8 +9115,8 @@ code, pre, kbd, .wb-mono {
                   status: 'fail',
                   latencyMs: 0,
                   detail: isMixed
-                    ? ('HTTPS 网页无法直接请求 http://' + server.host + ':' + server.gatewayPort + '（浏览器 Mixed Content 拦截）；请配 HTTPS 域名反代，或本机运行 node agent/ssh-bridge.mjs 测试')
-                    : err.message
+                    ? ('HTTPS 网页无法请求 http://' + server.host + ':' + server.gatewayPort + '（浏览器 Mixed Content 限制）；首台节点部署后建议配 HTTPS 域名反代，或用 http://' + server.host + ':' + server.gatewayPort + ' 访问')
+                    : ('远端 :' + (server.gatewayPort || 8443) + ' 尚未启动 Agent — 请先执行一次「初始化与一键更新」脚本')
                 }
               ];
           checks.forEach(notifyStep);
@@ -9024,7 +9128,7 @@ code, pre, kbd, .wb-mono {
               lastDiagnostics: checks
             });
           }
-          logConsole('ERROR', server.name, 'diagnostics', 'Live 诊断未通过: ' + err.message, 'diagnostics');
+          logConsole('WARN', server.name, 'diagnostics', '目标节点尚未启动 Agent: ' + err.message, 'diagnostics');
           return {
             ok: false,
             sshOk: false,
@@ -9097,54 +9201,54 @@ code, pre, kbd, .wb-mono {
 
   function runLiveBootstrap(server, method, notifyStep) {
     var st = getStore();
-    var bridgeUrl = getSshBridgeUrl();
-    notifyStep({ id: 'probe', label: '检测本机 SSH Bridge 与远端状态', status: 'running', detail: bridgeUrl + ' / ' + getServerGatewayBaseUrl(server) });
+    notifyStep({ id: 'probe', label: '检测可用云端主控节点 / SSH 通道', status: 'running', detail: getServerGatewayBaseUrl(server) });
 
-    return checkSshBridgeHealth(1200).then(function (bridge) {
+    return checkSshBridgeHealth(1500, server).then(function (bridge) {
       if (bridge.available) {
-        notifyStep({ id: 'probe', label: '本机 SSH Bridge 已连接', status: 'done', detail: '将通过 SSH/SCP 直传本机 Agent 源码并启动服务' });
-        notifyStep({ id: 'ssh-bridge', label: 'SSH 上传 Agent 并注册守护进程', status: 'running', detail: server.sshUser + '@' + server.host + ':' + (server.sshPort || 22) });
-        return global.fetch(bridgeUrl + '/api/bootstrap', {
+        var relayLabel = bridge.mode === 'cloud-agent' ? ('云端节点 ' + bridge.relayName) : bridge.relayName;
+        notifyStep({ id: 'probe', label: '已连接 [' + relayLabel + '] 免下载装机通道', status: 'done', detail: '若目标裸机无 Node.js 将自动安装 v22 LTS 并推送启动 Agent' });
+        notifyStep({ id: 'ssh-bridge', label: 'SSH 自动安装运行时并启动守护服务', status: 'running', detail: server.sshUser + '@' + server.host + ':' + (server.sshPort || 22) });
+        return global.fetch(bridge.bridgeUrl + '/api/bootstrap', {
           method: 'POST',
           mode: 'cors',
-          headers: { 'Content-Type': 'application/json' },
+          headers: buildRelayHeaders(bridge),
           body: JSON.stringify(buildSshBridgePayload(server))
         }).then(function (res) {
           return res.json().then(function (data) { return { okHttp: res.ok, data: data || {} }; });
         }).then(function (wrapped) {
           var d = wrapped.data || {};
           if (!wrapped.okHttp || !d.ok) {
-            throw new Error(d.error || 'SSH Bridge 部署失败');
+            throw new Error(d.error || 'SSH 自动装机失败');
           }
           if (Array.isArray(d.steps)) {
             d.steps.forEach(notifyStep);
           }
-          notifyStep({ id: 'ssh-bridge', label: 'SSH 一键安装与启动完成', status: 'done', detail: 'agent v' + (d.agentVersion || '1.3.0') + ' (' + (d.mode || 'systemd') + ')' });
+          notifyStep({ id: 'ssh-bridge', label: '远程一键装机完成', status: 'done', detail: 'agent v' + (d.agentVersion || '1.3.1') + ' (' + (d.mode || 'systemd') + ')' });
           if (st && server.id) {
             st.updateServer(server.id, {
               agentState: 'ready',
-              agentVersion: d.agentVersion || '1.3.0',
-              bootstrapMethod: method || 'ssh-bridge',
+              agentVersion: d.agentVersion || '1.3.1',
+              bootstrapMethod: method || 'systemd',
               runtimes: d.runtimes || server.runtimes,
               diskFreeGb: d.diskFreeGb !== undefined && d.diskFreeGb !== null ? d.diskFreeGb : server.diskFreeGb,
               lastCheckedAt: new Date().toISOString()
             });
           }
-          logConsole('SUCCESS', server.name, 'bootstrap', '已通过本机 SSH Bridge 一键部署并启动 Agent v' + (d.agentVersion || '1.3.0'), 'logs');
-          return { ok: true, agentVersion: d.agentVersion || '1.3.0', runtimes: d.runtimes || {}, publicReachable: d.publicReachable };
+          logConsole('SUCCESS', server.name, 'bootstrap', '已通过 [' + relayLabel + '] 免下载装机并启动 Agent v' + (d.agentVersion || '1.3.1'), 'logs');
+          return { ok: true, agentVersion: d.agentVersion || '1.3.1', runtimes: d.runtimes || {}, publicReachable: d.publicReachable };
         });
       }
 
-      // Fallback: probe Agent /api/health directly (if user already ran script via SSH)
+      // Fallback: probe Agent /api/health directly (if user already pasted the 1-line script on their 1st server)
       return liveFetch(server, '/api/health', { method: 'GET', timeoutMs: 4000 })
         .then(function (res) {
           var h = res.data || {};
           var runtimes = Object.assign({ bridge: 'ready' }, h.runtimes || {});
-          notifyStep({ id: 'probe', label: '远端 Agent 已在线', status: 'done', detail: 'v' + (h.agentVersion || '1.3.0') + ' (' + res.elapsed + 'ms)' });
+          notifyStep({ id: 'probe', label: '远端 Agent 已在线', status: 'done', detail: 'v' + (h.agentVersion || '1.3.1') + ' (' + res.elapsed + 'ms)' });
           if (st && server.id) {
             st.updateServer(server.id, {
               agentState: 'ready',
-              agentVersion: h.agentVersion || '1.3.0',
+              agentVersion: h.agentVersion || '1.3.1',
               bootstrapMethod: method,
               latencyMs: res.elapsed,
               runtimes: runtimes,
@@ -9152,12 +9256,12 @@ code, pre, kbd, .wb-mono {
               lastCheckedAt: new Date().toISOString()
             });
           }
-          logConsole('SUCCESS', server.name, 'bootstrap', '已验证远端 Live Agent 就绪 (v' + (h.agentVersion || '1.3.0') + ')', 'logs');
-          return { ok: true, agentVersion: h.agentVersion || '1.3.0', runtimes: runtimes };
+          logConsole('SUCCESS', server.name, 'bootstrap', '已验证远端 Live Agent 就绪 (v' + (h.agentVersion || '1.3.1') + ')', 'logs');
+          return { ok: true, agentVersion: h.agentVersion || '1.3.1', runtimes: runtimes };
         })
         .catch(function () {
-          var msg = '本机 SSH Bridge 未运行且远端 :'+ (server.gatewayPort || 8443) + ' 未响应。你可以在本机运行 "node agent/ssh-bridge.mjs" 后点此按钮一键 SSH 推送安装，或复制上方脚本手动在服务器执行。';
-          notifyStep({ id: 'probe', label: '等待启动 SSH Bridge 或手动运行脚本', status: 'fail', detail: msg });
+          var msg = '这是你的第 1 台服务器（当前尚无已上线的云端主控节点代发 SSH）。无需在本机下载任何文件，直接复制上方全自动脚本到目标服务器粘贴一次即可（即使服务器没有 Node.js 也会自动安装）；第 1 台上线后，以后添加第 2..N 台裸机都可直接在网页里一键远程装机！';
+          notifyStep({ id: 'probe', label: '首台裸机请粘贴上方全自动脚本执行一次', status: 'fail', detail: msg });
           logConsole('WARN', server.name, 'bootstrap', msg, 'logs');
           throw new Error(msg);
         });
@@ -22000,15 +22104,15 @@ code, pre, kbd, .wb-mono {
         });
       }
 
-      var copyBridgeBtn = els.tabPanel.querySelector('#srv-copy-bridge-cmd');
-      if (copyBridgeBtn) {
-        copyBridgeBtn.addEventListener('click', function () {
-          safeCopy(ui, 'node agent/ssh-bridge.mjs', '已复制本机 SSH Bridge 启动命令');
+      var gotoBsBtn = els.tabPanel.querySelector('#srv-copy-bridge-cmd');
+      if (gotoBsBtn) {
+        gotoBsBtn.addEventListener('click', function () {
+          openBootstrapTab();
         });
       }
 
       if (adapter && typeof adapter.checkSshBridgeHealth === 'function') {
-        adapter.checkSshBridgeHealth(1200).then(function (br) {
+        adapter.checkSshBridgeHealth(1500, server).then(function (br) {
           if (destroyed || uiState.activeTab !== 'diagnostics' || uiState.selectedId !== server.id) return;
           var iconEl = els.tabPanel.querySelector('#srv-ssh-bridge-icon');
           var textEl = els.tabPanel.querySelector('#srv-ssh-bridge-text');
@@ -22016,12 +22120,19 @@ code, pre, kbd, .wb-mono {
           if (!textEl) return;
           if (br && br.available) {
             if (iconEl) iconEl.style.color = 'var(--emerald)';
-            textEl.innerHTML = '<strong>本机 SSH Bridge 已就绪</strong>（<code class="wb-mono">' + esc(br.bridgeUrl) + '</code>）— 点击「重新检测」将优先验证真实 SSH 端口、密码/私钥与远端运行时，并支持一键 SSH 部署 Agent。';
+            if (br.mode === 'cloud-agent') {
+              textEl.innerHTML = '<strong>云端免下载 SSH 跳板已就绪</strong>（由在线节点 <code class="wb-mono">' + esc(br.relayName) + '</code> 代连）— 无需在本机下载任何程序，可直接测试新裸机 SSH 密码/私钥并一键远程安装 Node.js 与 Agent。';
+            } else {
+              textEl.innerHTML = '<strong>本机 SSH Bridge 已就绪</strong>（<code class="wb-mono">' + esc(br.bridgeUrl) + '</code>）— 支持直接验证真实 SSH 密码/私钥并一键装机。';
+            }
             if (copyEl) copyEl.style.display = 'none';
           } else {
-            if (iconEl) iconEl.style.color = 'var(--amber)';
-            textEl.innerHTML = '<strong>未检测到本机 SSH Bridge</strong> — 浏览器无法直连原生 SSH 端口；在项目目录运行 <code class="wb-mono">node agent/ssh-bridge.mjs</code> 即可解锁真实 SSH 密码/私钥连通测试与一键推送部署。';
-            if (copyEl) copyEl.style.display = '';
+            if (iconEl) iconEl.style.color = 'var(--accent)';
+            textEl.innerHTML = '<strong>首台服务器免本地下载引导</strong> — 纯网页无法直连原生 SSH 端口；第 1 台全新机器（哪怕没装 Node.js）只需去「初始化与一键更新」复制全自动脚本到服务器粘贴一次。第 1 台上线后，后续新增所有裸机都由它直接在云端代测 SSH 并一键装机！';
+            if (copyEl) {
+              copyEl.innerHTML = '<span class="material-symbols-outlined" style="font-size:14px;">rocket_launch</span><span>去复制首台装机脚本</span>';
+              copyEl.style.display = '';
+            }
           }
         });
       }
